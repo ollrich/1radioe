@@ -21,7 +21,7 @@ import { scShow, init as initSoundcloud } from './app/soundcloud.js';
 import { ytShow, init as initYoutube } from './app/youtube.js';
 import { init as initMedia } from './app/media.js';
 import { pollStatus, init as initStatus } from './app/status.js';
-import { openPage, pageFromHash, init as initDialogs } from './app/dialogs.js';
+import { openDeezer, openPage, pageFromHash, init as initDialogs } from './app/dialogs.js';
 import { init as initKeys } from './app/keys.js';
 import { init as initSong } from './app/song.js';
 import { init as initTip } from './app/tip.js';
@@ -51,8 +51,14 @@ if (data && (levels.root || []).length) {
 
   /* ---------- Start ---------- */
 
-  // a station page (?s=<id>, the link in posts) puts that station in the player
+  // a station page (?s=<id>, the link in posts) puts that station in the player; the page
+  // of a Deezer playlist shows its category and opens its note, the player keeps the first
+  // station
   const start = data.start ? items.get(data.start) : null;
+  if (start && start.type === 'deezer' && start.level !== 'root') {
+    state.view = start.level;
+    state.openCat = start.level;
+  }
   const first = (start && (start.type === 'station' || start.type === 'soundcloud' || start.type === 'youtube') ? start : null)
     || stationsOf('root').find((x) => x.type === 'station') || [...items.values()].find((x) => x.type === 'station');
   if (first) {
@@ -71,5 +77,6 @@ if (data && (levels.root || []).length) {
   renderScale();
   setPhase('idle');
   pollStatus();
+  if (start && start.type === 'deezer') openDeezer(start);
 }
 openFromHash();

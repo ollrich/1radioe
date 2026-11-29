@@ -64,7 +64,8 @@ foreach (array_keys(TEXT_NAMES) as $name) {
 $start = null;
 foreach ($sid !== null ? ($levels ?? []) : [] as $list) {
     foreach ($list as $item) {
-        if (in_array($item['type'], ['station', 'soundcloud', 'youtube'], true) && $item['id'] === $sid) {
+        // a Deezer playlist too: its own link card, the page opens its note (app.js)
+        if (in_array($item['type'], ['station', 'soundcloud', 'youtube', 'deezer'], true) && $item['id'] === $sid) {
             $start = $item;
             break 2;
         }
