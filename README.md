@@ -268,6 +268,7 @@ Läuft laut Hörstatus ein Sender nach einer Wartezeit noch, geht ein Beitrag an
 * **Link:** `{link}` zeigt auf die Senderseite `/s/<id>` (bzw. `/de/s/<id>`) mit eigener Link-Karte.
 * **Bluesky:** Handle, App-Passwort und PDS, Links und Hashtags als Facets, Link-Karte mit Senderlogo. **Mastodon:** Instanz und Access-Token mit `write:statuses`, ein `Idempotency-Key` verhindert doppelte Beiträge.
 * **Geheimnisse** liegen verschlüsselt in der Datenbank (libsodium), der Schlüssel als `secret_key` in `config.php`.
+* **Löschen:** Auf Wunsch verschwinden automatische Beiträge nach einigen Tagen wieder (Einstellung „Löschen nach“, 0 behält sie), auch ältere aus dem Protokoll, auf beiden Netzwerken. Testbeiträge bleiben. Höchstens 10 je Viertelstunde, angestoßen von Aufrufen der Web-App und Hörstatus-Meldungen, ohne Cron. Von Hand gelöschte zählen als gelöscht, Beiträge eines anderen Kontos bleiben unberührt. Das Protokoll zeigt, wann gelöscht wurde.
 * **Testen:** „Verbindung prüfen“ meldet sich an, ohne zu posten. „Testbeitrag senden“ postet wirklich.
 
 ## Sicherheit

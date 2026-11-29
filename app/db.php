@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 11;  // 1: stations (1.0)  2: playlists and tracks (1.1)  3: duplicate check (1.2)  4: categories (1.3)  5: listening status (1.5)  6: posting (1.9)  7: now playing (1.10)  8: called addresses (1.10.2)  9: origin (1.21)  10: YouTube (1.28)  11: profiles (1.32)
+const SCHEMA_VERSION = 12;  // 1: stations (1.0)  2: playlists and tracks (1.1)  3: duplicate check (1.2)  4: categories (1.3)  5: listening status (1.5)  6: posting (1.9)  7: now playing (1.10)  8: called addresses (1.10.2)  9: origin (1.21)  10: YouTube (1.28)  11: profiles (1.32)  12: deleting posts (1.33)
 
 function db(): PDO
 {
@@ -270,6 +270,19 @@ function db_migrate_locked(): void
         // Cathy's only read hers; every key there was is Olli's
         if (!q("SHOW COLUMNS FROM r1_listen_devices LIKE 'profile'")->fetch()) {
             db()->exec("ALTER TABLE r1_listen_devices ADD COLUMN profile VARCHAR(16) NOT NULL DEFAULT 'olli' AFTER kind");
+        }
+    }
+    if ($current < 12) {
+        // 1.33: posts are deleted again after some days. What a post is called on each
+        // network, and when it was deleted there (0: not deletable, it belongs elsewhere)
+        if (!q("SHOW COLUMNS FROM r1_social_posts LIKE 'masto_id'")->fetch()) {
+            db()->exec('ALTER TABLE r1_social_posts
+                ADD COLUMN bsky_uri VARCHAR(255) NULL AFTER bsky_error,
+                ADD COLUMN bsky_deleted INT UNSIGNED NULL AFTER bsky_uri,
+                ADD COLUMN masto_id VARCHAR(64) NULL AFTER masto_error,
+                ADD COLUMN masto_deleted INT UNSIGNED NULL AFTER masto_id,
+                ADD COLUMN delete_tries TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                ADD COLUMN delete_error VARCHAR(255) NULL');
         }
     }
     setting_set('schema', (string) SCHEMA_VERSION);

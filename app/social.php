@@ -13,6 +13,11 @@
  * reports arrive. A post tells the public as much as the status icon, nothing more:
  * never a device or a source.
  *
+ * Deleting (1.33): after some days (admin, 0 keeps them) the automatic posts are deleted
+ * again on both networks, test posts stay. A few per run, at most every quarter of an
+ * hour, after a response (index.php, api/status, every listening report), so no cron is
+ * needed. A post that is already gone (deleted by hand) counts as deleted.
+ *
  * App password and token are stored encrypted (libsodium, key 'secret_key' in
  * config.php), so a database dump alone gives nothing away. The admin only shows whether
  * they are set.
@@ -25,9 +30,17 @@ const SOCIAL_MASTO_URL    = 23;    // Mastodon counts every link as 23 character
 const SOCIAL_THUMB_MAX    = 976560;   // Bluesky blob limit for link card images
 const SOCIAL_LOG_KEEP     = 500;
 const SOCIAL_PLACEHOLDERS = ['{sender}', '{link}', '{website}', '{hashtags}'];
+const SOCIAL_CLEAN_EVERY  = 900;   // seconds between two runs of deleting
+const SOCIAL_CLEAN_BATCH  = 10;    // posts per run; Mastodon allows 30 deletions in 30 minutes
+const SOCIAL_CLEAN_TRIES  = 5;     // a post that keeps failing is given up
 
 /** Thrown when a network refuses or cannot be reached; the message is shown in the admin. */
 final class SocialError extends RuntimeException
+{
+}
+
+/** Deleting: an error of the account or the connection, the network waits for the next run. */
+final class SocialStop extends RuntimeException
 {
 }
 
@@ -43,6 +56,7 @@ function social_defaults(): array
         'cooldown' => 6,      // hours before the same station is posted again
         'daily'    => 4,      // posts per day at most
         'card'     => true,   // link card with the station logo on Bluesky
+        'delete_after' => 0,  // days until automatic posts are deleted again, 0 keeps them
         // text and language per network (1.10.3): Ollie posts in English on Bluesky and in German on Mastodon
         'bsky'     => ['enabled' => false, 'pds' => 'https://bsky.social', 'handle' => '', 'secret' => '', 'checked' => '',
                        'template' => "On my radio right now: {sender}\n{link}\n\n{hashtags}", 'lang' => 'en'],
@@ -215,6 +229,7 @@ function social_run(int $stationId, string $kind = 'auto'): array
         throw new InputError([], 'Kein Netzwerk eingeschaltet und eingerichtet.');
     }
     $urls   = [];
+    $ids    = [];   // what the post is called on the network, for deleting it later
     $errors = [];
     $text   = '';
     $key    = 'r1-' . $stationId . '-' . bin2hex(random_bytes(8));   // Mastodon: a retry never posts twice
@@ -224,7 +239,7 @@ function social_run(int $stationId, string $kind = 'auto'): array
             if ($post['too_long']) {
                 throw new SocialError('Text zu lang: ' . $post['length'] . ' von ' . $post['max'] . ' Zeichen, auch ohne Hashtags.');
             }
-            $urls[$net] = $net === 'bsky' ? bsky_post($s, $post, $station) : masto_post($s, $post, $key);
+            [$urls[$net], $ids[$net]] = $net === 'bsky' ? bsky_post($s, $post, $station) : masto_post($s, $post, $key);
             if ($text === '' || $net === 'masto') {
                 $text = $post['text'];   // the Mastodon variant keeps the links unshortened
             }
@@ -234,18 +249,19 @@ function social_run(int $stationId, string $kind = 'auto'): array
     }
     $outcome = !$errors ? 'posted' : ($urls ? 'partial' : 'failed');
     $note    = $kind === 'test' ? 'Testpost' : '';
-    return social_log($station, $kind, $outcome, $note, $text, $urls, $errors);
+    return social_log($station, $kind, $outcome, $note, $text, $urls, $errors, $ids);
 }
 
 /* ---------- Log ---------- */
 
-function social_log(array $station, string $kind, string $outcome, string $note, ?string $text = null, array $urls = [], array $errors = []): array
+function social_log(array $station, string $kind, string $outcome, string $note, ?string $text = null, array $urls = [], array $errors = [], array $ids = []): array
 {
     $cut = static fn(?string $v): ?string => $v === null ? null : mb_substr($v, 0, 255);
-    q('INSERT INTO r1_social_posts (station_id, title, kind, created_at, outcome, note, text, bsky_url, bsky_error, masto_url, masto_error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+    q('INSERT INTO r1_social_posts (station_id, title, kind, created_at, outcome, note, text, bsky_url, bsky_error, bsky_uri, masto_url, masto_error, masto_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
         (int) $station['id'], mb_substr((string) $station['title'], 0, 120), $kind, time(), $outcome, $cut($note) ?? '', $text,
-        $cut($urls['bsky'] ?? null), $cut($errors['bsky'] ?? null), $cut($urls['masto'] ?? null), $cut($errors['masto'] ?? null),
+        $cut($urls['bsky'] ?? null), $cut($errors['bsky'] ?? null), $cut($ids['bsky'] ?? null),
+        $cut($urls['masto'] ?? null), $cut($errors['masto'] ?? null), mb_substr((string) ($ids['masto'] ?? ''), 0, 64) ?: null,
     ]);
     $id     = (int) db()->lastInsertId();
     $oldest = q('SELECT id FROM r1_social_posts ORDER BY id DESC LIMIT 1 OFFSET ' . SOCIAL_LOG_KEEP)->fetchColumn();
@@ -270,9 +286,27 @@ function social_log_public(array $r): array
         'outcome' => $r['outcome'],
         'note'    => $r['note'],
         'text'    => $r['text'],
-        'bsky'    => ['url' => $r['bsky_url'], 'error' => $r['bsky_error']],
-        'masto'   => ['url' => $r['masto_url'], 'error' => $r['masto_error']],
+        'bsky'    => ['url' => $r['bsky_url'], 'error' => $r['bsky_error'], 'deleted' => social_deleted_text($r['bsky_deleted'] ?? null)],
+        'masto'   => ['url' => $r['masto_url'], 'error' => $r['masto_error'], 'deleted' => social_deleted_text($r['masto_deleted'] ?? null)],
+        // the last failed attempt to delete, while the post is not deleted everywhere
+        'delete_error' => social_delete_open($r) ? ($r['delete_error'] ?? null) : null,
     ];
+}
+
+/** "gelöscht am …" for the admin, null while the post is still there. */
+function social_deleted_text(mixed $at): ?string
+{
+    if ($at === null) {
+        return null;
+    }
+    return (int) $at === 0 ? 'nicht löschbar, gehört zu einem anderen Konto' : 'gelöscht am ' . date('d.m.Y H:i', (int) $at);
+}
+
+/** True while a post still stands on a network it went to. */
+function social_delete_open(array $r): bool
+{
+    return ($r['bsky_url'] !== null && ($r['bsky_deleted'] ?? null) === null)
+        || ($r['masto_url'] !== null && ($r['masto_deleted'] ?? null) === null);
 }
 
 /* ---------- Text ---------- */
@@ -487,9 +521,9 @@ function bsky_error(array $r, string $what): string
     };
 }
 
-function bsky_session(array $b): array
+function bsky_session(array $b, ?callable $request = null): array
 {
-    $r = social_request('POST', $b['pds'] . '/xrpc/com.atproto.server.createSession', ['Content-Type: application/json'],
+    $r = ($request ?? 'social_request')('POST', $b['pds'] . '/xrpc/com.atproto.server.createSession', ['Content-Type: application/json'],
         social_json(['identifier' => $b['handle'], 'password' => social_secret($b, 'Das App-Passwort')]));
     if ($r['status'] !== 200 || empty($r['json']['accessJwt']) || empty($r['json']['did'])) {
         throw new SocialError(bsky_error($r, 'Anmeldung'));
@@ -514,8 +548,8 @@ function bsky_thumb(string $pds, string $auth, array $station): ?array
     return $r['status'] === 200 && is_array($r['json']['blob'] ?? null) ? $r['json']['blob'] : null;
 }
 
-/** Posts and returns the address of the post on bsky.app. */
-function bsky_post(array $s, array $post, array $station): string
+/** Posts and returns [the address of the post on bsky.app, its at:// URI]. */
+function bsky_post(array $s, array $post, array $station): array
 {
     $b    = $s['bsky'];
     $sess = bsky_session($b);
@@ -548,7 +582,7 @@ function bsky_post(array $s, array $post, array $station): string
         throw new SocialError(bsky_error($r, 'Posten'));
     }
     $rkey = basename((string) $r['json']['uri']);
-    return 'https://bsky.app/profile/' . rawurlencode((string) ($sess['handle'] ?? $sess['did'])) . '/post/' . rawurlencode($rkey);
+    return ['https://bsky.app/profile/' . rawurlencode((string) ($sess['handle'] ?? $sess['did'])) . '/post/' . rawurlencode($rkey), (string) $r['json']['uri']];
 }
 
 /* ---------- Mastodon ---------- */
@@ -564,8 +598,8 @@ function masto_error(array $r, string $what): string
     };
 }
 
-/** Posts and returns the address of the post. */
-function masto_post(array $s, array $post, string $idempotencyKey): string
+/** Posts and returns [the address of the post, its id]. */
+function masto_post(array $s, array $post, string $idempotencyKey): array
 {
     $m = $s['masto'];
     $r = social_request('POST', $m['instance'] . '/api/v1/statuses', [
@@ -576,7 +610,179 @@ function masto_post(array $s, array $post, string $idempotencyKey): string
     if ($r['status'] !== 200 || empty($r['json']['id'])) {
         throw new SocialError(masto_error($r, 'Posten'));
     }
-    return (string) ($r['json']['url'] ?? $r['json']['uri'] ?? '');
+    return [(string) ($r['json']['url'] ?? $r['json']['uri'] ?? ''), (string) $r['json']['id']];
+}
+
+/* ---------- Deleting old posts ---------- */
+
+/**
+ * Starts a run of deleting after the response, if deleting is switched on and the last
+ * run is a quarter of an hour ago. Cheap otherwise; never breaks the request.
+ */
+function social_cleanup_due(): void
+{
+    try {
+        $s = social_settings();
+        if ((int) $s['delete_after'] < 1 || (!social_ready($s, 'bsky') && !social_ready($s, 'masto'))) {
+            return;
+        }
+        if (social_cleanup_claim(time())) {
+            after_response('posting cleanup', static fn() => social_cleanup());
+        }
+    } catch (Throwable $e) {
+        error_log('1radioe posting cleanup: ' . $e->getMessage());
+    }
+}
+
+/** True for the one request that may run now; parallel requests get false. */
+function social_cleanup_claim(int $now): bool
+{
+    q("INSERT IGNORE INTO r1_settings (k, v) VALUES ('social_cleanup_at', '0')");
+    $last = (string) setting('social_cleanup_at', '0');
+    if ($now - (int) $last < SOCIAL_CLEAN_EVERY) {
+        return false;
+    }
+    return q("UPDATE r1_settings SET v = ? WHERE k = 'social_cleanup_at' AND v = ?", [(string) $now, $last])->rowCount() === 1;
+}
+
+/**
+ * Deletes the automatic posts older than the set days, the oldest first, at most
+ * SOCIAL_CLEAN_BATCH. Only on networks that are set up: a post on a network that was
+ * switched off waits. Not found counts as deleted (deleted by hand). A post of another
+ * account (the instance or the Bluesky account changed) is marked as not deletable.
+ * Errors of the account (login, token, rate limit, connection) stop that network for this
+ * run without counting against the post; other errors count, after SOCIAL_CLEAN_TRIES the
+ * post is given up. $request stands in for the network in tests, as social_request().
+ * Returns [log id => [network => 'deleted' | 'gone' | 'foreign' | error]].
+ */
+function social_cleanup(?int $now = null, ?callable $request = null): array
+{
+    $now     ??= time();
+    $request ??= 'social_request';
+    $s    = social_settings();
+    $days = (int) $s['delete_after'];
+    $nets = array_values(array_filter(['bsky', 'masto'], static fn($n) => social_ready($s, $n)));
+    if ($days < 1 || !$nets) {
+        return [];
+    }
+    $open = implode(' OR ', array_map(static fn($n) => "({$n}_url IS NOT NULL AND {$n}_deleted IS NULL)", $nets));
+    $rows = q("SELECT * FROM r1_social_posts
+               WHERE kind = 'auto' AND outcome IN ('posted', 'partial') AND created_at <= ? AND delete_tries < " . SOCIAL_CLEAN_TRIES . "
+                 AND ($open)
+               ORDER BY created_at, id LIMIT " . SOCIAL_CLEAN_BATCH, [$now - $days * 86400])->fetchAll();
+    $done    = [];
+    $stopped = [];   // network => why it stopped for this run
+    $session = null;
+    foreach ($rows as $r) {
+        $set   = [];
+        $error = null;
+        $count = false;
+        foreach ($nets as $net) {
+            if ($r[$net . '_url'] === null || $r[$net . '_deleted'] !== null) {
+                continue;
+            }
+            if (isset($stopped[$net])) {
+                $error = $stopped[$net];
+                continue;
+            }
+            try {
+                if ($net === 'masto') {
+                    $result = masto_delete($s['masto'], $r, $request);
+                } else {
+                    if ($session === null) {
+                        try {
+                            $session = bsky_session($s['bsky'], $request);
+                        } catch (SocialError $e) {
+                            throw new SocialStop('Löschen: ' . $e->getMessage());
+                        }
+                    }
+                    $result = bsky_delete($s['bsky'], $session, $r, $request);
+                }
+                $set[$net . '_deleted'] = $result === 'foreign' ? 0 : $now;
+                $done[(int) $r['id']][$net] = $result;
+            } catch (SocialStop $e) {
+                $stopped[$net] = $error = $e->getMessage();
+                $done[(int) $r['id']][$net] = $error;
+            } catch (SocialError $e) {
+                $error = $e->getMessage();
+                $count = true;
+                $done[(int) $r['id']][$net] = $error;
+            }
+        }
+        $set['delete_error'] = $error === null ? null : mb_substr($error, 0, 255);
+        $cols = implode(', ', array_map(static fn($c) => "$c = ?", array_keys($set)));
+        q("UPDATE r1_social_posts SET $cols" . ($count ? ', delete_tries = delete_tries + 1' : '') . ' WHERE id = ?',
+            [...array_values($set), (int) $r['id']]);
+    }
+    return $done;
+}
+
+/**
+ * Deletes a post on Mastodon: 'deleted', 'gone' (not there any more) or 'foreign'
+ * (another instance than the one set up). The id is stored since 1.33, older posts
+ * have it at the end of their address.
+ */
+function masto_delete(array $m, array $r, callable $request): string
+{
+    $url = (string) $r['masto_url'];
+    if (strtolower((string) parse_url($url, PHP_URL_HOST)) !== strtolower((string) parse_url($m['instance'], PHP_URL_HOST))) {
+        return 'foreign';
+    }
+    $id = (string) ($r['masto_id'] ?? '');
+    if ($id === '' && preg_match('~/(\d+)/?$~', (string) parse_url($url, PHP_URL_PATH), $match)) {
+        $id = $match[1];
+    }
+    if (!preg_match('~^[A-Za-z0-9]{1,64}$~', $id)) {
+        return 'foreign';
+    }
+    try {
+        $res = $request('DELETE', $m['instance'] . '/api/v1/statuses/' . $id, ['Authorization: Bearer ' . social_secret($m, 'Das Token')]);
+    } catch (SocialError $e) {
+        throw new SocialStop('Löschen: ' . $e->getMessage());
+    }
+    return match (true) {
+        $res['status'] === 200                                       => 'deleted',
+        $res['status'] === 404                                       => 'gone',
+        in_array($res['status'], [401, 403, 429], true) || $res['status'] >= 500 => throw new SocialStop(masto_error($res, 'Löschen')),
+        default                                                      => throw new SocialError(masto_error($res, 'Löschen')),
+    };
+}
+
+/**
+ * Deletes a post on Bluesky with the account's session: 'deleted', 'gone' or 'foreign'
+ * (stored URI of another account). Older posts give their key in the address on bsky.app.
+ */
+function bsky_delete(array $b, array $session, array $r, callable $request): string
+{
+    $uri  = (string) ($r['bsky_uri'] ?? '');
+    $repo = (string) $session['did'];
+    if ($uri !== '') {
+        if (!preg_match('#^at://([^/]+)/app\.bsky\.feed\.post/([A-Za-z0-9._:~-]{1,512})$#', $uri, $m)) {
+            return 'foreign';
+        }
+        if ($m[1] !== $repo) {
+            return 'foreign';
+        }
+        $rkey = $m[2];
+    } elseif (preg_match('#/post/([A-Za-z0-9._:~-]{1,512})$#', (string) parse_url((string) $r['bsky_url'], PHP_URL_PATH), $m)) {
+        $rkey = $m[1];   // only this account can be written to: a key of another one is not found
+    } else {
+        return 'foreign';
+    }
+    try {
+        $res = $request('POST', $b['pds'] . '/xrpc/com.atproto.repo.deleteRecord',
+            ['Content-Type: application/json', 'Authorization: Bearer ' . $session['accessJwt']],
+            social_json(['repo' => $repo, 'collection' => 'app.bsky.feed.post', 'rkey' => $rkey]));
+    } catch (SocialError $e) {
+        throw new SocialStop('Löschen: ' . $e->getMessage());
+    }
+    $err = (string) ($res['json']['error'] ?? '') . ' ' . (string) ($res['json']['message'] ?? '');
+    return match (true) {
+        $res['status'] === 200                                                  => 'deleted',
+        $res['status'] === 400 && preg_match('~RecordNotFound|not found|could not locate~i', $err) === 1 => 'gone',
+        in_array($res['status'], [401, 403, 429], true) || $res['status'] >= 500 => throw new SocialStop(bsky_error($res, 'Löschen')),
+        default                                                                 => throw new SocialError(bsky_error($res, 'Löschen')),
+    };
 }
 
 /* ---------- Connection check (admin) ---------- */
@@ -711,7 +917,7 @@ function social_save(array $in): array
     } else {
         $s['site_url'] = $site !== '' ? $site : base_url(1);
     }
-    foreach (['delay' => [0, 60], 'cooldown' => [0, 168], 'daily' => [1, 50]] as $k => [$min, $max]) {
+    foreach (['delay' => [0, 60], 'cooldown' => [0, 168], 'daily' => [1, 50], 'delete_after' => [0, 30]] as $k => [$min, $max]) {
         $v = $int($k, $min, $max);
         if ($v === null) {
             $errors[$k] = "Bitte eine Zahl von $min bis $max.";

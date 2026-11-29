@@ -44,6 +44,7 @@ try {
     $listener = listen_current_device();
     youtube_refresh_due();   // once a day, after the response
     stations_check_due();    // each active stream once a day, a few per request, after the response
+    social_cleanup_due();    // old posts deleted again, at most every quarter of an hour
 } catch (Throwable $e) {
     error_log('1radioe web app: ' . $e->getMessage());
     http_response_code(503);

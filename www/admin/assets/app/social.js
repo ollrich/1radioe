@@ -53,7 +53,7 @@ function fillSocial(s) {
   SF('site_url').value = s.site_url || '';
   SF('site_url').placeholder = s.site_url_default;
   $('#site-hint').textContent = `Links zeigen auf ${s.site_url || s.site_url_default}/s/…`;
-  ['delay', 'cooldown', 'daily'].forEach((k) => { SF(k).value = s[k]; });
+  ['delay', 'cooldown', 'daily', 'delete_after'].forEach((k) => { SF(k).value = s[k]; });
   SF('card').checked = s.card;
   SF('bsky.handle').value = s.bsky.handle;
   SF('bsky.pds').value = s.bsky.pds;
@@ -82,6 +82,7 @@ function summarizeSocial() {
   if (!nets.length) text = 'Noch kein Netzwerk eingerichtet und eingeschaltet.';
   else if (!s.enabled) text = `Eingerichtet für ${nets.join(' und ')}, automatisches Posten ist aus.`;
   else text = `Postet an ${nets.join(' und ')}, wenn ein Sender ${s.delay} ${s.delay === 1 ? 'Minute' : 'Minuten'} läuft. Höchstens ${s.daily} pro Tag, derselbe Sender frühestens nach ${s.cooldown} ${s.cooldown === 1 ? 'Stunde' : 'Stunden'} wieder.`;
+  if (nets.length && s.delete_after > 0) text += ` Automatische Beiträge werden nach ${s.delete_after} ${s.delete_after === 1 ? 'Tag' : 'Tagen'} wieder gelöscht.`;
   if (!s.background) text += ' Dieser Server kann nicht erst antworten und dann posten, ein Beitrag hält die Antwort an Sonos kurz auf.';
   $('#social-summary').textContent = text;
 }
@@ -94,6 +95,7 @@ function collectSocial() {
     delay: SF('delay').value,
     cooldown: SF('cooldown').value,
     daily: SF('daily').value,
+    delete_after: SF('delete_after').value,
     card: SF('card').checked,
     bsky: {
       enabled: SF('bsky.enabled').checked,
@@ -195,7 +197,9 @@ async function testSocial(btn) {
 
 function netCell(n) {
   const td = el('td');
-  if (n.url && /^https?:\/\//.test(n.url)) {
+  if (n.deleted) {
+    td.append(el('span', 'muted', n.deleted));   // the address leads nowhere any more
+  } else if (n.url && /^https?:\/\//.test(n.url)) {
     const a = el('a', '', 'ansehen');
     a.href = n.url;
     a.target = '_blank';
@@ -221,6 +225,7 @@ function renderSocialLog(log) {
     const tr = el('tr', r.outcome === 'failed' ? 'is-error' : r.outcome === 'skipped' ? 'is-skipped' : '');
     const result = el('td', '', OUTCOME[r.outcome] || r.outcome);
     if (r.note) result.append(el('small', 'muted block', r.note));
+    if (r.delete_error) result.append(el('small', 'text-danger block', r.delete_error));
     if (r.text) tr.title = r.text;
     tr.append(el('td', '', r.at), el('td', '', r.title), result, netCell(r.bsky), netCell(r.masto));
     body.append(tr);
