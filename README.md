@@ -147,7 +147,7 @@ Zwei Listen aus demselben Bestand. Jeder Sender und jede MP3-Playlist hat in der
 * **Menü:** Über, Impressum, Datenverarbeitung und Sprache. Ohne Senderliste (Datenbank nicht erreichbar oder kein Sender aktiv) bleibt es nutzbar, die Links stehen dann zusätzlich unten.
 * **Ohne JavaScript** eine Liste mit Links zu den Streams, die Texte als Abschnitte.
 * **Gespeichert** wird im Browser nur die Lautstärke. Keine Cookies für Besucher, kein Tracking, keine externen Ressourcen außer SoundCloud und YouTube nach dem Klick.
-* **Senderseiten:** `/s/<id>` leitet auf die Web-App mit dem Sender im Player und hat eine eigene Link-Karte (Name, Beschreibung, Logo).
+* **Senderseiten:** `/s/<id>` leitet auf die Web-App mit dem Sender im Player und hat eine eigene Link-Karte (Name, Beschreibung, Logo). Bei einer Deezer-Playlist öffnet die Seite den Hinweis mit dem Weg zu Deezer.
 
 ## Schnittstellen
 

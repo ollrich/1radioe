@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.32.4 (29. November 2026)
+
+* Deezer-Playlists haben eine eigene Seite unter `/s/<id>` bzw. `/de/s/<id>` mit Link-Karte (Name, Beschreibung, Cover) und sich selbst als `canonical`. Die Seite zeigt die Kategorie der Playlist und öffnet den Hinweis mit dem Weg zu Deezer, im Player bleibt der erste Sender. Vorher zeigte der Link die Startseite
+
 ## 1.32.3 (29. November 2026)
 
 * Senderseiten (`/s/<id>`, `/de/s/<id>`) nennen sich selbst als `canonical`, die Sprachvarianten zeigen auf dieselbe Senderseite in der anderen Sprache. Vorher war `canonical` die Startseite. Mastodon speichert eine Link-Karte unter dieser Adresse, deshalb überschrieb ein Post eines Senders die Karte der Startseite: Ein Link auf `1radioe.net/de/` zeigte danach Name, Beschreibung und Logo eines Senders
