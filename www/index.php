@@ -71,12 +71,14 @@ foreach ($sid !== null ? ($levels ?? []) : [] as $list) {
     }
 }
 // search engines and link cards: the start page with its own title and share image; a
-// station page (?s=) with the station, its link card and the start page as canonical
-$home = base_url() . ($lang === 'de' ? '/de/' : '/');
+// station page (?s=) with the station and its link card, canonical its own address
+// /s/<id>. Never the start page there: Mastodon stores a link card under the canonical
+// address, so a post of a station overwrote the card of the start page.
+$self = $start !== null ? 's/' . rawurlencode($start['id']) : '';   // after / or /de/
 $og = [
     'title'       => $start !== null ? $start['name'] : $L['title'],
     'description' => $start !== null && $start['desc'] !== '' ? $start['desc'] : $L['description'],
-    'url'         => $start !== null ? base_url() . ($lang === 'de' ? '/de' : '') . '/s/' . rawurlencode($start['id']) : $home,
+    'url'         => base_url() . ($lang === 'de' ? '/de/' : '/') . $self,
     'image'       => $start !== null ? ($start['logo'] ?? null) : base_url() . '/assets/og-image.png',
     'large'       => $start === null,   // the wide share image; station logos are square
 ];
@@ -157,10 +159,10 @@ $close = '<button type="button" class="close" data-close aria-label="' . h($L['c
 <meta name="theme-color" content="#fcfcfd" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b1328" media="(prefers-color-scheme: dark)">
 <meta name="description" content="<?= h($og['description']) ?>">
-<link rel="canonical" href="<?= h($home) ?>">
-<link rel="alternate" hreflang="en" href="<?= h(base_url()) ?>/">
-<link rel="alternate" hreflang="de" href="<?= h(base_url()) ?>/de/">
-<link rel="alternate" hreflang="x-default" href="<?= h(base_url()) ?>/">
+<link rel="canonical" href="<?= h($og['url']) ?>">
+<link rel="alternate" hreflang="en" href="<?= h(base_url() . '/' . $self) ?>">
+<link rel="alternate" hreflang="de" href="<?= h(base_url() . '/de/' . $self) ?>">
+<link rel="alternate" hreflang="x-default" href="<?= h(base_url() . '/' . $self) ?>">
 <?php foreach (ME_LINKS as $me): ?>
 <link rel="me" href="<?= h($me) ?>">
 <?php endforeach; ?>

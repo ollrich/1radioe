@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.32.3 (29. November 2026)
+
+* Senderseiten (`/s/<id>`, `/de/s/<id>`) nennen sich selbst als `canonical`, die Sprachvarianten zeigen auf dieselbe Senderseite in der anderen Sprache. Vorher war `canonical` die Startseite. Mastodon speichert eine Link-Karte unter dieser Adresse, deshalb überschrieb ein Post eines Senders die Karte der Startseite: Ein Link auf `1radioe.net/de/` zeigte danach Name, Beschreibung und Logo eines Senders
+
 ## 1.32.2 (25. November 2026)
 
 Durchsicht der Issues #87 bis #98:
