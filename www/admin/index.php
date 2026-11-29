@@ -369,9 +369,11 @@ render_page('Sender', <<<HTML
             <label>Wartezeit <small class="muted">Minuten, die ein Sender laufen muss</small><input name="delay" type="number" min="0" max="60" step="1"><small class="err" data-err="delay"></small></label>
             <label>Sperrfrist <small class="muted">Stunden bis zum nächsten Beitrag über denselben Sender</small><input name="cooldown" type="number" min="0" max="168" step="1"><small class="err" data-err="cooldown"></small></label>
             <label>Höchstens <small class="muted">Beiträge pro Tag</small><input name="daily" type="number" min="1" max="50" step="1"><small class="err" data-err="daily"></small></label>
+            <label>Löschen nach <small class="muted">Tagen, 0 behält die Beiträge</small><input name="delete_after" type="number" min="0" max="30" step="1"><small class="err" data-err="delete_after"></small></label>
           </div>
           <label class="switch"><input type="checkbox" name="card"><span>Link-Karte mit Senderlogo bei Bluesky</span></label>
           <p class="muted small">Die Wartezeit filtert Durchzappen und Fehlstarts. Einzelne Sender schließt du im Sender-Editor aus, dort gibt es auch eigene Hashtags.</p>
+          <p class="muted small">Löschen gilt für alle automatischen Beiträge im Protokoll, auch ältere, bei Bluesky und Mastodon. Testbeiträge bleiben. Es geht nach und nach, höchstens 10 Beiträge je Viertelstunde, sobald die Seite oder der Hörstatus aufgerufen wird. Schon von Hand gelöschte Beiträge zählen als gelöscht. Gelöscht ist gelöscht, das lässt sich nicht rückgängig machen.</p>
         </div>
       </div>
       <small class="err" data-err="secret"></small>

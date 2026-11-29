@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.33.0 (29. November 2026)
+
+* Posting: Automatische Beiträge werden nach einer einstellbaren Zahl von Tagen bei Bluesky und Mastodon wieder gelöscht (Verwaltung, Posting, Bremsen: „Löschen nach“, 0 behält sie, höchstens 30). Das gilt auch für ältere Beiträge im Protokoll; Testbeiträge bleiben. Gelöscht wird nach und nach, höchstens 10 Beiträge je Viertelstunde, nach der Antwort auf Aufrufe der Web-App, von `/api/status` und auf Hörstatus-Meldungen, ohne Cron
+* Ein schon von Hand gelöschter Beitrag zählt als gelöscht. Ein Beitrag einer anderen Mastodon-Instanz oder eines anderen Bluesky-Kontos wird nicht angefasst und als „nicht löschbar“ markiert. Fehler des Kontos (Anmeldung, Token, Bremse, Verbindung) warten auf den nächsten Lauf; andere Fehler zählen, nach 5 Versuchen bleibt der Beitrag stehen. Das Protokoll zeigt je Netzwerk „gelöscht am“ und den letzten Fehler
+* Neue Beiträge speichern ihre ID bei Mastodon und ihre at://-Adresse bei Bluesky; ältere werden über ihre Adresse gefunden. Schema 12
+* Tests: neue Gruppe `social`, Netzwerke als Stand-ins. 289 Prüfungen
+
 ## 1.32.4 (29. November 2026)
 
 * Deezer-Playlists haben eine eigene Seite unter `/s/<id>` bzw. `/de/s/<id>` mit Link-Karte (Name, Beschreibung, Cover) und sich selbst als `canonical`. Die Seite zeigt die Kategorie der Playlist und öffnet den Hinweis mit dem Weg zu Deezer, im Player bleibt der erste Sender. Vorher zeigte der Link die Startseite

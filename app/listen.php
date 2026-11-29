@@ -43,6 +43,7 @@ function listen_report(array $station, bool $playing): bool
     } else {
         q('UPDATE r1_listen_status SET stopped = 1 WHERE station_id = ?', [$id]);
     }
+    social_cleanup_due();   // old posts deleted again, after the response
     return true;
 }
 
