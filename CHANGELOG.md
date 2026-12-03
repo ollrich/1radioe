@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.35.0 (3. Dezember 2026)
+
+* Tracks: Die Bibliothek nimmt auch M4A, mit AAC (auch HE-AAC) oder ALAC, per Upload in der Verwaltung und über den FTP-Eingang. Dauer, Abtastrate, Bit und Kanäle kommen aus der Tonspur des MP4-Containers (bei HE-AAC die Rate nach SBR, bei ALAC aus dessen Konfiguration, auch über 65 kHz), Titel, Interpret (sonst Album-Interpret), Album und Cover aus den iTunes-Tags. Das Inhaltsverzeichnis darf vor oder nach dem Ton stehen. Abgelehnt werden Videos, kopiergeschützte Dateien und andere Codecs (etwa MP3 im MP4-Container)
+* Sonos bekommt M4A als `audio/mp4`. Die Sonos-Doku für Musikdienste nennt AAC; ALAC spielt Sonos laut Doku aus der Musikbibliothek mit bis zu 24 Bit, über den Sonos-Dienst ist es ungetestet. Grenzen wie bisher: höchstens 48 kHz, Mono oder Stereo
+* Verwaltung: Die Track-Angaben zeigen bei M4A den Codec, „M4A (AAC)“ oder „M4A (ALAC)“
+* `/api/playlists`: `format` kann jetzt auch `m4a` sein
+* Medienordner: `.m4a` mit MIME-Typ und langem Cache. Keine Datenbank-Änderung
+* Tests: M4A-Dateien werden im Test gebaut (AAC, HE-AAC, ALAC mit 96 kHz, Index vorne und hinten, Video, Kopierschutz, MP3 im Container), der FTP-Eingang wird mit echten Dateien geprüft. 334 Prüfungen
+
 ## 1.34.0 (3. Dezember 2026)
 
 * Tracks: Neben MP3 nimmt die Bibliothek FLAC und WAV (unkomprimiertes PCM), per Upload in der Verwaltung und über den FTP-Eingang. Dauer, Abtastrate, Bit und Kanäle kommen aus dem STREAMINFO von FLAC bzw. dem Format- und Datenblock von WAV; Titel, Interpret, Album und Cover aus den Vorbis-Kommentaren und dem eingebetteten Bild von FLAC, aus der INFO-Liste oder einem ID3-Block von WAV. WAV mit Fließkomma oder komprimiert wird abgelehnt

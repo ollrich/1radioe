@@ -11,7 +11,7 @@ Unabhängiges Projekt, nicht mit Sonos, Inc. verbunden.
 * **Sonos-Dienst** (`smapi.php`): liefert Sonos Sender, Track-Playlists und Kategorien mit Logos, Beschreibungen, Tracks und Abspieladressen
 * **Web-App** (`/`): alle Sender mit Player im Browser, Medientasten, Sperrbildschirm, Songtitel aus dem Stream, Deutsch und Englisch, live unter [1radioe.net](https://1radioe.net)
 * **Verwaltung** (`admin/`): Sender anlegen und testen (automatische Formaterkennung), Logos zuschneiden, Reihenfolge per Drag & Drop, Vorschau wie in Sonos, Texte, Diagnose-Log
-* **Track-Playlists:** MP3, FLAC und WAV, Upload per Drag & Drop oder FTP, Angaben und Cover aus den Tags
+* **Track-Playlists:** MP3, FLAC, WAV und M4A, Upload per Drag & Drop oder FTP, Angaben und Cover aus den Tags
 * **Weitere Medien in der Web-App:** SoundCloud-Tracks, Deezer-Playlists (als Link) und YouTube-Playlists
 * **Profile:** zwei Listen, Profil 1 öffentlich, Profil 2 nur für eine eigene App
 * **Hörstatus:** zeigt in der Web-App, welcher Sender gerade gehört wird, ohne Gerät, Ort oder Quelle
@@ -98,8 +98,8 @@ Im Sonos-Entwicklerportal eine Integration anlegen. Die Systemseite der Verwaltu
 ### Track-Playlists
 
 * **Anlegen:** mit Name, Beschreibung und Cover, sortieren und deaktivieren wie Sender.
-* **Tracks hinzufügen:** MP3, FLAC oder WAV hochladen oder per Drag & Drop ablegen. Uploads laufen in 2-MB-Teilen, die Upload-Grenze des Hosters spielt keine Rolle (höchstens 300 MB je Datei). Titel, Interpret, Album, Cover und Dauer kommen aus den Tags: ID3v1 und v2 bei MP3, Vorbis-Kommentare und eingebettetes Bild bei FLAC, INFO-Liste oder ID3-Block bei WAV. WAV nur als unkomprimiertes PCM.
-* **Grenzen von Sonos:** höchstens 48 kHz, FLAC mit bis zu 24 Bit, WAV mit 16 Bit, Mono oder Stereo. Dateien darüber kommen trotzdem in die Bibliothek und in die App, die Verwaltung markiert sie mit „Spielt nicht auf Sonos“, und Sonos lässt sie aus.
+* **Tracks hinzufügen:** MP3, FLAC, WAV oder M4A hochladen oder per Drag & Drop ablegen. Uploads laufen in 2-MB-Teilen, die Upload-Grenze des Hosters spielt keine Rolle (höchstens 300 MB je Datei). Titel, Interpret, Album, Cover und Dauer kommen aus den Tags: ID3v1 und v2 bei MP3, Vorbis-Kommentare und eingebettetes Bild bei FLAC, INFO-Liste oder ID3-Block bei WAV, iTunes-Tags bei M4A. WAV nur als unkomprimiertes PCM, M4A nur mit AAC oder ALAC, ohne Video und ohne Kopierschutz.
+* **Grenzen von Sonos:** höchstens 48 kHz, FLAC und ALAC mit bis zu 24 Bit, WAV mit 16 Bit, Mono oder Stereo. Dateien darüber kommen trotzdem in die Bibliothek und in die App, die Verwaltung markiert sie mit „Spielt nicht auf Sonos“, und Sonos lässt sie aus.
 * **Per FTP:** Dateien in `1radioe-private/inbox/` legen und unter „Tracks“ importieren. Dateien, die in den letzten 15 Sekunden geändert wurden, überspringt der Import.
 * **Bibliothek:** Jeder Track liegt einmal auf dem Server und kann in mehreren Playlists stehen. Doppelte Dateien erkennt die App am Inhalt.
 * **In Sonos** öffnet eine Playlist die Trackliste, „Abspielen“ legt alle Tracks in die Warteschlange. Leere Playlists, Tracks ohne Datei und Tracks über den Grenzen von Sonos zeigt Sonos nicht.
@@ -282,7 +282,7 @@ Läuft laut Hörstatus ein Sender nach einer Wartezeit noch, geht ein Beitrag an
 * Logos und Cover werden mit GD neu kodiert, `www/media/` führt keine Skripte aus und zeigt keine Verzeichnisliste
 * Programmcode, Git-Verzeichnis und Config liegen außerhalb des Web-Verzeichnisses
 * Deploy nur mit gültiger Webhook-Signatur (HMAC-SHA256)
-* Tracks werden vor dem Import geprüft (MP3-Frames, FLAC- und WAV-Kopf), getarnte Dateien abgelehnt
+* Tracks werden vor dem Import geprüft (MP3-Frames, FLAC- und WAV-Kopf, MP4-Container), getarnte Dateien abgelehnt
 * Stream-Test, Logo-Download und Posting erreichen keine internen Netze
 * Schlüssel für Hörstatus und App nur als SHA-256 gespeichert
 * SMAPI-Antworten gegen das offizielle Sonos-Schema geprüft, XML mit DTD wird abgelehnt

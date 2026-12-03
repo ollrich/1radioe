@@ -1,6 +1,6 @@
 <?php
 /**
- * Track library (MP3, FLAC, WAV) and playlists.
+ * Track library (MP3, FLAC, WAV, M4A) and playlists.
  *
  * Tracks are stored once in www/media/tracks/ under random, unguessable file names
  * (Sonos speakers download them directly). Playlists are rows in r1_stations with
@@ -8,18 +8,19 @@
  * part of several playlists.
  *
  * Imports read title, artist, album and cover from ID3 tags (v1, v2.2, v2.3, v2.4), from
- * FLAC's Vorbis comments and pictures, from a WAV's INFO list or its ID3 chunk. The
- * duration comes from the MPEG frames (Xing/Info/VBRI header or constant bitrate), from
- * FLAC's STREAMINFO or from the size of a WAV's PCM data.
+ * FLAC's Vorbis comments and pictures, from a WAV's INFO list or its ID3 chunk, from the
+ * iTunes tags of an M4A. The duration comes from the MPEG frames (Xing/Info/VBRI header or
+ * constant bitrate), from FLAC's STREAMINFO, from the size of a WAV's PCM data or from
+ * the M4A's track header.
  *
- * Sonos plays at most 48 kHz, FLAC with up to 24 bit, WAV with 16 bit, mono or stereo
- * (support.sonos.com, supported audio formats). Files beyond that are kept for the app,
+ * Sonos plays at most 48 kHz, FLAC and ALAC with up to 24 bit, WAV with 16 bit, mono or
+ * stereo (support.sonos.com, supported audio formats). Files beyond that are kept for the app,
  * marked in the admin and left out in Sonos (track_sonos_ok()).
  */
 declare(strict_types=1);
 
 const TRACK_MAX_BYTES = 300 * 1024 * 1024;
-const TRACK_FORMATS   = ['mp3' => 'audio/mpeg', 'flac' => 'audio/flac', 'wav' => 'audio/wav'];   // format => MIME type
+const TRACK_FORMATS   = ['mp3' => 'audio/mpeg', 'flac' => 'audio/flac', 'wav' => 'audio/wav', 'm4a' => 'audio/mp4'];   // format => MIME type
 
 /* =====================================================================================
  * Reading MP3 files
@@ -439,7 +440,7 @@ function wav_read(string $path): ?array
         return null;
     }
     if ($fmt['format'] !== 1) {
-        return ['error' => 'nur unkomprimiertes PCM'];
+        return ['error' => 'WAV-Dateien gehen nur unkomprimiertes PCM'];
     }
     $duration = $data / ($fmt['rate'] * $fmt['channels'] * intdiv($fmt['bits'] + 7, 8));
     return [
@@ -453,20 +454,276 @@ function wav_read(string $path): ?array
     ];
 }
 
+/* =====================================================================================
+ * Reading M4A files (MP4 container with AAC or ALAC)
+ * ===================================================================================== */
+
+/** The boxes of an MP4 file in $d between $from and $to: [type, start of content, end]. */
+function mp4_boxes(string $d, int $from, int $to): array
+{
+    $out = [];
+    while ($from + 8 <= $to && count($out) < 1024) {
+        $size = unpack('N', substr($d, $from, 4))[1];
+        $head = 8;
+        if ($size === 1 && $from + 16 <= $to) {
+            $size = unpack('J', substr($d, $from + 8, 8))[1];
+            $head = 16;
+        } elseif ($size === 0) {
+            $size = $to - $from;   // up to the end
+        }
+        if ($size < $head || $from + $size > $to) {
+            break;
+        }
+        $out[] = [substr($d, $from + 4, 4), $from + $head, $from + $size];
+        $from += $size;
+    }
+    return $out;
+}
+
+/** Content [start, end] of the first box along $path ('mdia/minf/stbl') below $from..$to. */
+function mp4_find(string $d, int $from, int $to, string $path): ?array
+{
+    foreach (explode('/', $path) as $type) {
+        $hit = null;
+        foreach (mp4_boxes($d, $from, $to) as $box) {
+            if ($box[0] === $type) {
+                $hit = $box;
+                break;
+            }
+        }
+        if ($hit === null) {
+            return null;
+        }
+        [, $from, $to] = $hit;
+    }
+    return [$from, $to];
+}
+
 /**
- * Checks a file and reads what the library keeps: format ('mp3', 'flac', 'wav'),
- * duration, bitrate, sample rate, bits (0 for MP3), channels and the tags. Null if it is
- * none of the three; ['error' => …] for a WAV the library does not take.
+ * Codec and real sample rate of an 'mp4a' sample entry from its 'esds' box. The object
+ * type: 0x40 AAC, 0x66 to 0x68 MPEG-2 AAC, 0x69 and 0x6B MP3, 0 if there is no readable
+ * 'esds'. The rate from the AAC configuration, which also knows HE-AAC's doubled rate
+ * (the sample entry gives only the core rate); 0 if unknown.
+ */
+function mp4_aac(string $entry): array
+{
+    $at = strpos($entry, 'esds');
+    if ($at === false) {
+        return ['type' => 0, 'rate' => 0];
+    }
+    $pos = $at + 8;   // after the type, version and flags
+    $descriptor = static function () use ($entry, &$pos): int {
+        $tag = ord($entry[$pos] ?? "\0");
+        $pos++;
+        for ($i = 0; $i < 4 && (ord($entry[$pos] ?? "\0") & 0x80); $i++) {
+            $pos++;   // length bytes, the length itself is not needed
+        }
+        $pos++;
+        return $tag;
+    };
+    if ($descriptor() !== 3) {   // ES descriptor
+        return ['type' => 0, 'rate' => 0];
+    }
+    $flags = ord($entry[$pos + 2] ?? "\0");
+    $pos  += 3 + (($flags & 0x80) ? 2 : 0) + (($flags & 0x20) ? 2 : 0);
+    if ($flags & 0x40) {
+        $pos += 1 + ord($entry[$pos] ?? "\0");   // URL
+    }
+    if ($descriptor() !== 4) {   // decoder config
+        return ['type' => 0, 'rate' => 0];
+    }
+    $type = ord($entry[$pos] ?? "\0");
+    $pos += 13;   // object type, stream type, buffer size, max and average bitrate
+    $rate = 0;
+    if ($descriptor() === 5) {   // AudioSpecificConfig, read bit by bit
+        $bits  = implode('', array_map(static fn($c) => sprintf('%08b', ord($c)), str_split(substr($entry, $pos, 8) . "\0")));
+        $read  = static function (int $n) use (&$bits): int {
+            $v    = bindec(substr($bits, 0, $n));
+            $bits = substr($bits, $n);
+            return (int) $v;
+        };
+        $rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+        $freq  = static fn(): int => ($i = $read(4)) === 15 ? $read(24) : ($rates[$i] ?? 0);
+        $aot   = $read(5);
+        $aot   = $aot === 31 ? 32 + $read(6) : $aot;
+        $rate  = $freq();
+        $chan  = $read(4);
+        if ($aot === 5 || $aot === 29) {   // HE-AAC (SBR), HE-AAC v2 (PS) said first: the rate after SBR
+            $rate = $freq();
+        } elseif ($aot === 2 && $chan > 0) {
+            // AAC-LC, HE-AAC said after the GA config (as Apple writes it): sync word 0x2B7, SBR, its rate
+            $read(1);
+            if ($read(1) === 1) {
+                $read(14);   // core coder delay
+            }
+            $read(1);
+            if (strlen($bits) >= 16 && $read(11) === 0x2B7 && $read(5) === 5 && $read(1) === 1) {
+                $rate = $freq();
+            }
+        }
+    }
+    return ['type' => $type, 'rate' => $rate];
+}
+
+/**
+ * Reads an M4A file: the first sound track (AAC or ALAC; sample rate, bits, channels,
+ * length) and the iTunes tags (©nam, ©ART or aART, ©alb, covr). The index ('moov') may
+ * stand before or after the audio. Returns the fields of track_probe(), null if it is not
+ * an MP4 file, or ['error' => …] for one the library does not take (video, copy
+ * protection, another codec). Bits are 0 for AAC, as for MP3.
+ */
+function m4a_read(string $path): ?array
+{
+    $fh = fopen($path, 'rb');
+    if (!$fh) {
+        return null;
+    }
+    $fileSize = (int) filesize($path);
+    $moov     = null;
+    $mdat     = 0;
+    try {
+        for ($at = 0, $n = 0; $at + 8 <= $fileSize && $n < 256; $n++) {
+            fseek($fh, $at);
+            $h    = (string) fread($fh, 16);
+            $size = unpack('N', substr($h, 0, 4))[1];
+            $type = substr($h, 4, 4);
+            $head = 8;
+            if ($n === 0 && $type !== 'ftyp') {
+                return null;
+            }
+            if ($size === 1 && strlen($h) === 16) {
+                $size = unpack('J', substr($h, 8, 8))[1];
+                $head = 16;
+            } elseif ($size === 0) {
+                $size = $fileSize - $at;
+            }
+            if ($size < $head) {
+                break;
+            }
+            if ($type === 'moov' && $moov === null && $size <= 64 * 1024 * 1024) {
+                fseek($fh, $at + $head);
+                $moov = (string) fread($fh, $size - $head);
+            } elseif ($type === 'mdat') {
+                $mdat += min($size, $fileSize - $at) - $head;
+            }
+            $at += $size;
+        }
+    } finally {
+        fclose($fh);
+    }
+    if ($moov === null) {
+        return null;
+    }
+
+    $sound = null;
+    $video = false;
+    foreach (mp4_boxes($moov, 0, strlen($moov)) as [$type, $s, $e]) {
+        $hdlr = $type === 'trak' ? mp4_find($moov, $s, $e, 'mdia/hdlr') : null;
+        $kind = $hdlr !== null ? substr($moov, $hdlr[0] + 8, 4) : '';
+        $video = $video || $kind === 'vide';
+        if ($kind === 'soun' && $sound === null) {
+            $sound = [$s, $e];
+        }
+    }
+    if ($video) {
+        return ['error' => 'Videos gehen nicht, nur Tondateien'];
+    }
+    $mdhd = $sound !== null ? mp4_find($moov, $sound[0], $sound[1], 'mdia/mdhd') : null;
+    $stsd = $sound !== null ? mp4_find($moov, $sound[0], $sound[1], 'mdia/minf/stbl/stsd') : null;
+    $entry = $stsd !== null ? (mp4_boxes($moov, $stsd[0] + 8, $stsd[1])[0] ?? null) : null;
+    if ($mdhd === null || $entry === null || $mdhd[1] - $mdhd[0] < 24 || $entry[2] - $entry[1] < 28) {
+        return ['error' => 'keine Tonspur gefunden'];
+    }
+    [$codec, $es] = $entry;
+    if ($codec === 'drms') {
+        return ['error' => 'kopiergeschützt (DRM)'];
+    }
+    if ($codec !== 'mp4a' && $codec !== 'alac') {
+        return ['error' => 'M4A-Dateien gehen nur mit AAC oder ALAC'];
+    }
+
+    // length from the track header: version 1 has 64-bit times
+    $v1        = ord($moov[$mdhd[0]]) === 1;
+    $timescale = unpack('N', substr($moov, $mdhd[0] + ($v1 ? 20 : 12), 4))[1];
+    $length    = $v1 ? unpack('J', substr($moov, $mdhd[0] + 24, 8))[1] : unpack('N', substr($moov, $mdhd[0] + 16, 4))[1];
+    // the sample entry: version 0/1 with 16-bit channels and size, a 16.16 rate; version 2 with a double
+    $version  = unpack('n', substr($moov, $es + 8, 2))[1];
+    $channels = unpack('n', substr($moov, $es + 16, 2))[1];
+    $rate     = unpack('N', substr($moov, $es + 24, 4))[1] >> 16;
+    if ($version === 2 && $es + 44 <= strlen($moov)) {
+        $rate     = (int) round(unpack('E', substr($moov, $es + 32, 8))[1]);
+        $channels = unpack('N', substr($moov, $es + 40, 4))[1];
+    }
+    $aac = $codec === 'mp4a' ? mp4_aac(substr($moov, $es, $entry[2] - $es)) : ['type' => 0, 'rate' => 0];
+    if (!in_array($aac['type'], [0, 0x40, 0x66, 0x67, 0x68], true)) {
+        return ['error' => 'M4A-Dateien gehen nur mit AAC oder ALAC'];   // e.g. MP3 in MP4
+    }
+    $bits = 0;
+    if ($codec === 'alac') {
+        // the ALAC cookie inside the entry has the real values, also above 65535 Hz
+        $cookie = strpos(substr($moov, $es + 28, $entry[2] - $es - 28), 'alac');
+        if ($cookie !== false && $es + 28 + $cookie + 32 <= $entry[2]) {
+            $c        = $es + 28 + $cookie + 4;   // after the type: version and flags, then the fields
+            $bits     = ord($moov[$c + 9]);
+            $channels = ord($moov[$c + 13]);
+            $rate     = unpack('N', substr($moov, $c + 24, 4))[1];
+        }
+    }
+    $rate = $aac['rate'] ?: ($rate ?: $timescale);
+    if ($timescale <= 0 || $length <= 0 || $rate <= 0 || $channels <= 0) {
+        return ['error' => 'keine Tonspur gefunden'];
+    }
+
+    $tags = ['title' => '', 'artist' => '', 'album' => '', 'cover' => null];
+    $meta = mp4_find($moov, 0, strlen($moov), 'udta/meta');
+    if ($meta !== null) {
+        $from = substr($moov, $meta[0] + 4, 4) === 'hdlr' ? $meta[0] : $meta[0] + 4;   // QuickTime style or full box
+        $ilst = mp4_find($moov, $from, $meta[1], 'ilst');
+        $albumArtist = '';
+        foreach ($ilst !== null ? mp4_boxes($moov, $ilst[0], $ilst[1]) : [] as [$type, $s, $e]) {
+            $data = mp4_find($moov, $s, $e, 'data');
+            if ($data === null || $data[1] - $data[0] <= 8) {
+                continue;
+            }
+            $value = substr($moov, $data[0] + 8, $data[1] - $data[0] - 8);   // after type and locale
+            if ($type === 'covr') {
+                $tags['cover'] ??= $value;
+                continue;
+            }
+            $key = ["\xA9nam" => 'title', "\xA9ART" => 'artist', "\xA9alb" => 'album', 'aART' => 'album artist'][$type] ?? null;
+            if ($key === 'album artist') {
+                $albumArtist = clean_text(text_from_8bit($value));
+            } elseif ($key !== null && $tags[$key] === '') {
+                $tags[$key] = clean_text(text_from_8bit($value));
+            }
+        }
+        $tags['artist'] = $tags['artist'] ?: $albumArtist;
+    }
+
+    $duration = $length / $timescale;
+    return [
+        'format'      => 'm4a',
+        'duration'    => (int) round($duration),
+        'bitrate'     => (int) round(($mdat ?: $fileSize) * 8 / max(1, $duration) / 1000),
+        'sample_rate' => $rate,
+        'bits'        => $bits,
+        'channels'    => $channels,
+        'tags'        => $tags,
+    ];
+}
+
+/**
+ * Checks a file and reads what the library keeps: format ('mp3', 'flac', 'wav', 'm4a'),
+ * duration, bitrate, sample rate, bits (0 for MP3 and AAC), channels and the tags. Null
+ * if it is none of the four; ['error' => …] for a WAV or M4A the library does not take.
  */
 function track_probe(string $path): ?array
 {
-    $flac = flac_read($path);
-    if ($flac !== null) {
-        return $flac;
-    }
-    $wav = wav_read($path);
-    if ($wav !== null) {
-        return $wav;
+    foreach (['flac_read', 'wav_read', 'm4a_read'] as $read) {
+        $info = $read($path);
+        if ($info !== null) {
+            return $info;
+        }
     }
     $mp3 = mp3_info($path);
     return $mp3 === null ? null : ['format' => 'mp3', 'bits' => 0, 'tags' => id3_read($path)] + $mp3;
@@ -482,7 +739,7 @@ function track_sonos_note(array $t): ?string
     $max    = $format === 'wav' ? 16 : 24;
     return match (true) {
         $rate > 48000                     => rtrim(rtrim(number_format($rate / 1000, 1, ',', ''), '0'), ',') . ' kHz, Sonos spielt höchstens 48 kHz',
-        $format !== 'mp3' && $bits > $max => $bits . ' Bit, Sonos spielt ' . strtoupper($format) . ' mit höchstens ' . $max . ' Bit',
+        $format !== 'mp3' && $bits > $max => $bits . ' Bit, Sonos spielt ' . ($format === 'm4a' ? 'ALAC' : strtoupper($format)) . ' mit höchstens ' . $max . ' Bit',
         $ch > 2                           => $ch . ' Kanäle, Sonos spielt nur Mono und Stereo',
         default                           => null,
     };
@@ -600,7 +857,7 @@ function track_find_duplicate(int $size, string $sha1): ?array
 }
 
 /**
- * Imports an MP3, FLAC or WAV file into the library: checks it, reads tags and duration, moves it
+ * Imports an MP3, FLAC, WAV or M4A file into the library: checks it, reads tags and duration, moves it
  * to www/media/tracks/ and stores the cover. Returns the track row with 'duplicate'
  * set if the same file was already in the library: then nothing is stored twice (a
  * missing audio file of that track is restored) and the source file is removed.
@@ -610,10 +867,10 @@ function track_import(string $path, string $origName): array
     $origName = clean_text(basename(str_replace('\\', '/', $origName))) ?: 'upload';
     $info     = track_probe($path);
     if ($info === null) {
-        throw new InputError([], '„' . $origName . '“ ist keine MP3-, FLAC- oder WAV-Datei.');
+        throw new InputError([], '„' . $origName . '“ ist keine MP3-, FLAC-, WAV- oder M4A-Datei.');
     }
     if (isset($info['error'])) {
-        throw new InputError([], '„' . $origName . '“: WAV-Dateien gehen ' . $info['error'] . '.');
+        throw new InputError([], '„' . $origName . '“: ' . $info['error'] . '.');
     }
     $size = (int) filesize($path);
     $sha1 = (string) sha1_file($path);
@@ -882,14 +1139,14 @@ function upload_finish(string $id, string $name): array
     }
 }
 
-/** MP3, FLAC and WAV files waiting in the FTP inbox. */
+/** MP3, FLAC, WAV and M4A files waiting in the FTP inbox. */
 function inbox_files(): array
 {
-    return is_dir(inbox_dir()) ? array_values(array_filter(glob(inbox_dir() . '/*') ?: [], static fn($f) => is_file($f) && preg_match('~\.(mp3|flac|wav)$~i', $f))) : [];
+    return is_dir(inbox_dir()) ? array_values(array_filter(glob(inbox_dir() . '/*') ?: [], static fn($f) => is_file($f) && preg_match('~\.(mp3|flac|wav|m4a)$~i', $f))) : [];
 }
 
 /**
- * Imports all MP3, FLAC and WAV files from the inbox. Returns [tracks, errors]; tracks that were in
+ * Imports all MP3, FLAC, WAV and M4A files from the inbox. Returns [tracks, errors]; tracks that were in
  * the library already come back with 'duplicate' set. Files changed during the last
  * 15 seconds are skipped, they may still be uploading.
  */

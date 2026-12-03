@@ -112,9 +112,9 @@ Immer mit dem Schlüssel des Profils (Header `X-1radioe-Token`), weil die Liste 
 * **`category` und `sort`:** in derselben Zählung wie die Sender in `stations.json` desselben Profils. Mit beiden Antworten zusammen ergibt sich die Reihenfolge von Sonos.
 * **Enthalten** sind aktive Playlists des Profils mit mindestens einem Track, dessen Datei vorhanden ist; Tracks ohne Datei fehlen. Leere Playlists fehlen ganz, wie in Sonos.
 * **`artist`, `album`**: `null`, wenn leer. `duration` in Sekunden.
-* **`format`**: `mp3`, `flac` oder `wav` (unkomprimiertes PCM), seit 1.34. Die Liste enthält auch Tracks, die Sonos nicht spielt (über 48 kHz, WAV über 16 Bit, mehr als zwei Kanäle); die App spielt, was ihr Player kann.
+* **`format`**: `mp3`, `flac` oder `wav` (unkomprimiertes PCM), seit 1.34; `m4a` (AAC oder ALAC) seit 1.35. Die Liste enthält auch Tracks, die Sonos nicht spielt (über 48 kHz, WAV über 16 Bit, FLAC und ALAC über 24 Bit, mehr als zwei Kanäle); die App spielt, was ihr Player kann.
 * **`cover`** der Playlist und der Tracks wie `logo` in `stations.json`, oder `null`. Ein Track ohne eigenes Cover nimmt das Cover der Playlist.
-* **`url`**: die Datei direkt (`.mp3`, `.flac` oder `.wav`), gestreamt, kein Download nötig. Die Dateinamen sind zufällig und bleiben gleich.
+* **`url`**: die Datei direkt (`.mp3`, `.flac`, `.wav` oder `.m4a`), gestreamt, kein Download nötig. Die Dateinamen sind zufällig und bleiben gleich.
 * **Zwischenspeichern:** `Cache-Control: no-cache`, `ETag` aus dem Inhalt selbst (mit Profil). Jede Änderung, auch an einem Track, gibt einen neuen.
 * **Hörstatus:** Tracks werden nicht gemeldet.
 

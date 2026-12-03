@@ -236,11 +236,11 @@ render_page('Sender', <<<HTML
         <div class="toolbar-actions">
           <button class="btn ghost" id="pl-edit">Bearbeiten</button>
           <button class="btn ghost" id="pl-pick">Aus Bibliothek hinzufügen</button>
-          <label class="btn primary file-btn">Tracks hochladen<input type="file" id="pl-files" accept=".mp3,.flac,.wav,audio/mpeg,audio/flac,audio/wav" multiple></label>
+          <label class="btn primary file-btn">Tracks hochladen<input type="file" id="pl-files" accept=".mp3,.flac,.wav,.m4a,audio/mpeg,audio/flac,audio/wav,audio/mp4" multiple></label>
         </div>
       </div>
     </div>
-    <div class="dropzone" data-drop="playlist">MP3-, FLAC- oder WAV-Dateien hierher ziehen, sie landen in der Bibliothek und am Ende dieser Playlist.</div>
+    <div class="dropzone" data-drop="playlist">MP3-, FLAC-, WAV- oder M4A-Dateien hierher ziehen, sie landen in der Bibliothek und am Ende dieser Playlist.</div>
     <ul class="uploads" id="pl-uploads"></ul>
     <p class="hint">Reihenfolge per Drag &amp; Drop am Griff ändern. Zufallswiedergabe schaltest du in der Sonos-App ein.</p>
     <ol class="tracklist sortable" id="pl-tracks"></ol>
@@ -255,10 +255,10 @@ render_page('Sender', <<<HTML
       </div>
       <div class="toolbar-actions">
         <button class="btn ghost" id="inbox-import" hidden></button>
-        <label class="btn primary file-btn">Tracks hochladen<input type="file" id="lib-files" accept=".mp3,.flac,.wav,audio/mpeg,audio/flac,audio/wav" multiple></label>
+        <label class="btn primary file-btn">Tracks hochladen<input type="file" id="lib-files" accept=".mp3,.flac,.wav,.m4a,audio/mpeg,audio/flac,audio/wav,audio/mp4" multiple></label>
       </div>
     </div>
-    <div class="dropzone" data-drop="library">MP3-, FLAC- oder WAV-Dateien hierher ziehen. Titel, Interpret, Album und Cover werden aus den Tags übernommen. Sonos spielt höchstens 48 kHz, FLAC mit bis zu 24 Bit, WAV mit 16 Bit; was darüber liegt, kommt in die Bibliothek und in die App, aber nicht zu Sonos. Große Sammlungen kannst du auch per FTP in den Ordner <code>1radioe-private/inbox/</code> legen und hier importieren.</div>
+    <div class="dropzone" data-drop="library">MP3-, FLAC-, WAV- oder M4A-Dateien (AAC oder ALAC) hierher ziehen. Titel, Interpret, Album und Cover werden aus den Tags übernommen. Sonos spielt höchstens 48 kHz, FLAC und ALAC mit bis zu 24 Bit, WAV mit 16 Bit; was darüber liegt, kommt in die Bibliothek und in die App, aber nicht zu Sonos. Große Sammlungen kannst du auch per FTP in den Ordner <code>1radioe-private/inbox/</code> legen und hier importieren.</div>
     <ul class="uploads" id="lib-uploads"></ul>
     <ul class="tracklist" id="lib-tracks"></ul>
     <p class="empty small" id="lib-empty" hidden>Noch keine Tracks in der Bibliothek.</p>
