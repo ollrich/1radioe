@@ -101,7 +101,7 @@ function playlists_api(string $profile): array
                 'artist'   => $t['artist'] !== '' ? $t['artist'] : null,
                 'album'    => $t['album'] !== '' ? $t['album'] : null,
                 'duration' => (int) $t['duration'],
-                'format'   => (string) $t['format'],   // mp3, flac or wav
+                'format'   => (string) $t['format'],   // mp3, flac, wav or m4a
                 'url'      => media_url(1) . '/tracks/' . rawurlencode($t['file']),
                 'cover'    => json_picture(track_cover_file($t, $p)),
             ], $tracks[(int) $p['id']] ?? []),

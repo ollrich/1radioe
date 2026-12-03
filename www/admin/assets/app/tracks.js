@@ -1,11 +1,11 @@
-// 1radiœ admin: track uploads (MP3, FLAC, WAV) in parts, playlist view, library and track editor.
+// 1radiœ admin: track uploads (MP3, FLAC, WAV, M4A) in parts, playlist view, library and track editor.
 
 import { $, $$, CHUNK, MAX_TRACK, api, art, clearErrors, clock, confirmButton, el, showErrors, state, toast, total, trackCount } from './core.js';
 import { ImageEditor } from './image.js';
 
 /* ---------- Uploads ---------- */
 
-/** Uploads MP3, FLAC and WAV files one after another in 2 MB chunks. Returns the created tracks. */
+/** Uploads MP3, FLAC, WAV and M4A files one after another in 2 MB chunks. Returns the created tracks. */
 export async function uploadFiles(files, listEl, playlistId = null) {
   const created = [];
   for (const file of files) {
@@ -17,9 +17,9 @@ export async function uploadFiles(files, listEl, playlistId = null) {
     const status = el('span', 'up-status', 'wartet');
     row.append(name, bar, status);
     listEl.append(row);
-    if (!/\.(mp3|flac|wav)$/i.test(file.name)) {
+    if (!/\.(mp3|flac|wav|m4a)$/i.test(file.name)) {
       row.classList.add('fail');
-      status.textContent = 'nur MP3, FLAC oder WAV';
+      status.textContent = 'nur MP3, FLAC, WAV oder M4A';
       continue;
     }
     if (file.size > MAX_TRACK) {
@@ -278,7 +278,8 @@ function openTrack(t) {
   const audio = $('#track-audio');
   audio.src = t.audio_url;
   const mb = (t.size / 1048576).toFixed(1).replace('.', ',');
-  const quality = [t.format.toUpperCase(), t.bits && `${t.bits} Bit`, t.sample_rate && `${String(t.sample_rate / 1000).replace('.', ',')} kHz`, `${t.bitrate} kbit/s`].filter(Boolean).join(' · ');
+  const codec   = t.format === 'm4a' ? (t.bits ? ' (ALAC)' : ' (AAC)') : '';   // ALAC has bits, AAC none
+  const quality = [t.format.toUpperCase() + codec, t.bits && `${t.bits} Bit`, t.sample_rate && `${String(t.sample_rate / 1000).replace('.', ',')} kHz`, `${t.bitrate} kbit/s`].filter(Boolean).join(' · ');
   $('#track-info').textContent = `${clock(t.duration)} · ${quality} · ${mb} MB · Datei: ${t.orig_name}` + (t.sonos ? ` · Spielt nicht auf Sonos: ${t.sonos}` : '');
   const del = $('#track-delete');
   del.classList.remove('confirm');

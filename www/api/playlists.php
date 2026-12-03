@@ -1,6 +1,6 @@
 <?php
 /**
- * GET /api/playlists: the playlists (MP3, FLAC, WAV) with their tracks, for the Android app.
+ * GET /api/playlists: the playlists (MP3, FLAC, WAV, M4A) with their tracks, for the Android app.
  *
  * Always with a key of the profile asked for, the header X-1radioe-Token (a key from the
  * admin, Hörgeräte, made for Olli or Cathy), because the list names the direct addresses

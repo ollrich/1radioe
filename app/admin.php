@@ -52,7 +52,7 @@ Options -Indexes -ExecCGI
 <IfModule mod_headers.c>
     Header set X-Content-Type-Options "nosniff"
     # file names are random and never reused, so caches may keep files for a year
-    <FilesMatch "\.(?i:jpg|png|mp3|flac|wav)$">
+    <FilesMatch "\.(?i:jpg|png|mp3|flac|wav|m4a)$">
         Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
 </IfModule>
@@ -60,6 +60,7 @@ Options -Indexes -ExecCGI
     AddType audio/mpeg .mp3
     AddType audio/flac .flac
     AddType audio/wav .wav
+    AddType audio/mp4 .m4a
 </IfModule>
 
 HT;
