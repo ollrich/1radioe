@@ -408,7 +408,7 @@ function sonos_visible(array $rows, array $stats, ?int $categoryId): array
         if ($s['kind'] !== 'category' && !profile_visible($s, 'olli')) {
             continue;   // Cathy's alone: only in her app
         }
-        if ($s['kind'] === 'playlist' && ($stats[(int) $s['id']]['tracks'] ?? 0) === 0) {
+        if ($s['kind'] === 'playlist' && ($stats[(int) $s['id']]['sonos'] ?? 0) === 0) {   // only tracks Sonos plays
             continue;
         }
         if ($s['kind'] === 'category' && !sonos_visible($rows, $stats, (int) $s['id'])) {

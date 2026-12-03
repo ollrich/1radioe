@@ -379,6 +379,7 @@ label small { font-weight: 400; }
 }
 .track-row.missing { border-color: rgb(255 107 107 / .5); }
 .track-row.missing .track-sub { color: #ffd3d3; }
+.track-warn { color: #ffd9a0; font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Image editor: crop frame in the logo blue instead of the Cropper.js default */
 .cropper-view-box { outline-color: var(--accent); }

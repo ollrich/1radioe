@@ -1,11 +1,11 @@
-// 1radiœ admin: MP3 uploads in parts, playlist view, library and track editor.
+// 1radiœ admin: track uploads (MP3, FLAC, WAV) in parts, playlist view, library and track editor.
 
 import { $, $$, CHUNK, MAX_TRACK, api, art, clearErrors, clock, confirmButton, el, showErrors, state, toast, total, trackCount } from './core.js';
 import { ImageEditor } from './image.js';
 
 /* ---------- Uploads ---------- */
 
-/** Uploads MP3 files one after another in 2 MB chunks. Returns the created tracks. */
+/** Uploads MP3, FLAC and WAV files one after another in 2 MB chunks. Returns the created tracks. */
 export async function uploadFiles(files, listEl, playlistId = null) {
   const created = [];
   for (const file of files) {
@@ -17,9 +17,9 @@ export async function uploadFiles(files, listEl, playlistId = null) {
     const status = el('span', 'up-status', 'wartet');
     row.append(name, bar, status);
     listEl.append(row);
-    if (!/\.mp3$/i.test(file.name)) {
+    if (!/\.(mp3|flac|wav)$/i.test(file.name)) {
       row.classList.add('fail');
-      status.textContent = 'keine MP3-Datei';
+      status.textContent = 'nur MP3, FLAC oder WAV';
       continue;
     }
     if (file.size > MAX_TRACK) {
@@ -43,7 +43,8 @@ export async function uploadFiles(files, listEl, playlistId = null) {
       const { track, duplicate } = await api('upload.finish', { upload, name: file.name, playlist: playlistId });
       created.push(track);
       row.classList.add('ok');
-      status.textContent = (duplicate ? '✓ schon in der Bibliothek: ' : '✓ ') + track.title + (track.artist ? ' · ' + track.artist : '');
+      status.textContent = (duplicate ? '✓ schon in der Bibliothek: ' : '✓ ') + track.title + (track.artist ? ' · ' + track.artist : '')
+        + (track.sonos ? ' · nicht für Sonos: ' + track.sonos : '');
     } catch (e) {
       row.classList.add('fail');
       status.textContent = e.message;
@@ -78,8 +79,12 @@ function trackRow(t, { handle = false, index = null, onRemove = null, showPlayli
   const text = el('div', 'track-text');
   text.append(el('span', 'track-title', t.title));
   const sub = [t.artist, t.album].filter(Boolean).join(' · ');
-  text.append(el('span', 'track-sub', t.missing ? 'MP3-Datei fehlt auf dem Server' : (sub || 'Kein Interpret')));
+  text.append(el('span', 'track-sub', t.missing ? 'Datei fehlt auf dem Server' : (sub || 'Kein Interpret')));
   if (t.missing) li.classList.add('missing');
+  if (!t.missing && t.sonos) {
+    text.append(el('span', 'track-warn', 'Spielt nicht auf Sonos: ' + t.sonos));   // the app plays it
+    li.classList.add('no-sonos');
+  }
   li.append(text);
   if (showPlaylists) li.append(el('span', 'track-meta', t.playlists ? (t.playlists === 1 ? 'in 1 Playlist' : `in ${t.playlists} Playlists`) : 'in keiner Playlist'));
   li.append(el('span', 'track-time', clock(t.duration)));
@@ -273,7 +278,8 @@ function openTrack(t) {
   const audio = $('#track-audio');
   audio.src = t.audio_url;
   const mb = (t.size / 1048576).toFixed(1).replace('.', ',');
-  $('#track-info').textContent = `${clock(t.duration)} · ${t.bitrate} kbit/s · ${mb} MB · Datei: ${t.orig_name}`;
+  const quality = [t.format.toUpperCase(), t.bits && `${t.bits} Bit`, t.sample_rate && `${String(t.sample_rate / 1000).replace('.', ',')} kHz`, `${t.bitrate} kbit/s`].filter(Boolean).join(' · ');
+  $('#track-info').textContent = `${clock(t.duration)} · ${quality} · ${mb} MB · Datei: ${t.orig_name}` + (t.sonos ? ` · Spielt nicht auf Sonos: ${t.sonos}` : '');
   const del = $('#track-delete');
   del.classList.remove('confirm');
   del.textContent = 'Aus Bibliothek löschen';

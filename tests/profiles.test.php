@@ -77,7 +77,7 @@ check('playlists Olli', array_column($olliPl, 'name'), ['Liste für beide', 'Lis
 // in listening order: the category (created first) opens in place before the later playlist
 check('playlists Cathy', array_column($cathyPl, 'name'), ['Liste in Mixe', 'Liste für beide']);
 check('tracks without a file are missing', array_column($olliPl[0]['tracks'], 'title'), ['Eins', 'Drei']);
-check('track fields', array_keys($olliPl[0]['tracks'][0]), ['id', 'title', 'artist', 'album', 'duration', 'url', 'cover']);
+check('track fields', array_keys($olliPl[0]['tracks'][0]), ['id', 'title', 'artist', 'album', 'duration', 'format', 'url', 'cover']);
 check('track id as in Sonos', $olliPl[0]['tracks'][0]['id'], 'track:' . $t1);
 check('track address', str_starts_with($olliPl[0]['tracks'][0]['url'], 'https://radio.test/media/tracks/'), true);
 check('empty album is null', $olliPl[0]['tracks'][0]['album'], null);

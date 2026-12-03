@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.34.0 (3. Dezember 2026)
+
+* Tracks: Neben MP3 nimmt die Bibliothek FLAC und WAV (unkomprimiertes PCM), per Upload in der Verwaltung und über den FTP-Eingang. Dauer, Abtastrate, Bit und Kanäle kommen aus dem STREAMINFO von FLAC bzw. dem Format- und Datenblock von WAV; Titel, Interpret, Album und Cover aus den Vorbis-Kommentaren und dem eingebetteten Bild von FLAC, aus der INFO-Liste oder einem ID3-Block von WAV. WAV mit Fließkomma oder komprimiert wird abgelehnt
+* Sonos spielt höchstens 48 kHz, FLAC mit bis zu 24 Bit, WAV mit 16 Bit, Mono oder Stereo. Dateien darüber kommen trotzdem in die Bibliothek und in `/api/playlists` für die App; die Verwaltung markiert sie mit „Spielt nicht auf Sonos“ und dem Grund, Sonos lässt sie aus (eine Playlist nur aus solchen Tracks fehlt dort ganz)
+* Sonos bekommt je Track den passenden MIME-Typ (`audio/flac`, `audio/wav`). Die Sonos-Doku für Musikdienste nennt FLAC, aber kein WAV; WAV über den Sonos-Dienst ist ungetestet
+* `/api/playlists`: neues Feld `format` je Track (`mp3`, `flac`, `wav`)
+* Medienordner: `.flac` und `.wav` mit MIME-Typ und langem Cache wie `.mp3`. Schema 13, Tracks von vorher sind MP3
+* Texte: „Tracks hochladen“ statt „MP3s hochladen“, in der Doku „Track-Playlists“ statt „MP3-Playlists“
+* Tests: neue Gruppe `formats` mit selbst erzeugten FLAC-, WAV- und MP3-Dateien. 319 Prüfungen
+
 ## 1.33.0 (29. November 2026)
 
 * Posting: Automatische Beiträge werden nach einer einstellbaren Zahl von Tagen bei Bluesky und Mastodon wieder gelöscht (Verwaltung, Posting, Bremsen: „Löschen nach“, 0 behält sie, höchstens 30). Das gilt auch für ältere Beiträge im Protokoll; Testbeiträge bleiben. Gelöscht wird nach und nach, höchstens 10 Beiträge je Viertelstunde, nach der Antwort auf Aufrufe der Web-App, von `/api/status` und auf Hörstatus-Meldungen, ohne Cron

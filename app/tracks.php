@@ -1,18 +1,25 @@
 <?php
 /**
- * MP3 track library and playlists.
+ * Track library (MP3, FLAC, WAV) and playlists.
  *
  * Tracks are stored once in www/media/tracks/ under random, unguessable file names
  * (Sonos speakers download them directly). Playlists are rows in r1_stations with
  * kind = 'playlist'; r1_playlist_tracks holds their tracks in order. A track can be
  * part of several playlists.
  *
- * Imports read title, artist, album and cover from ID3 tags (v1, v2.2, v2.3, v2.4)
- * and the duration from the MPEG frames (Xing/Info/VBRI header or constant bitrate).
+ * Imports read title, artist, album and cover from ID3 tags (v1, v2.2, v2.3, v2.4), from
+ * FLAC's Vorbis comments and pictures, from a WAV's INFO list or its ID3 chunk. The
+ * duration comes from the MPEG frames (Xing/Info/VBRI header or constant bitrate), from
+ * FLAC's STREAMINFO or from the size of a WAV's PCM data.
+ *
+ * Sonos plays at most 48 kHz, FLAC with up to 24 bit, WAV with 16 bit, mono or stereo
+ * (support.sonos.com, supported audio formats). Files beyond that are kept for the app,
+ * marked in the admin and left out in Sonos (track_sonos_ok()).
  */
 declare(strict_types=1);
 
 const TRACK_MAX_BYTES = 300 * 1024 * 1024;
+const TRACK_FORMATS   = ['mp3' => 'audio/mpeg', 'flac' => 'audio/flac', 'wav' => 'audio/wav'];   // format => MIME type
 
 /* =====================================================================================
  * Reading MP3 files
@@ -55,8 +62,8 @@ function id3v2_size(string $head): int
 }
 
 /**
- * Checks that a file is an MP3 and determines duration and bitrate.
- * Returns ['duration' => seconds, 'bitrate' => kbps] or null if it is not an MP3.
+ * Checks that a file is an MP3 and determines duration, bitrate, sample rate and channels.
+ * Returns ['duration' => seconds, 'bitrate' => kbps, 'sample_rate', 'channels'] or null.
  */
 function mp3_info(string $path): ?array
 {
@@ -93,7 +100,7 @@ function mp3_info(string $path): ?array
         } else {
             $duration = ($size - $start - $i - ($hasV1 ? 128 : 0)) * 8 / ($kbps * 1000);
         }
-        return ['duration' => (int) round($duration), 'bitrate' => $kbps];
+        return ['duration' => (int) round($duration), 'bitrate' => $kbps, 'sample_rate' => $srate, 'channels' => $mono ? 1 : 2];
     }
     return null;
 }
@@ -141,6 +148,97 @@ function id3_after_terminated(string $s, int $enc): string
 }
 
 /**
+ * Title, artist, album and cover from an ID3v2 tag: $head its 10 header bytes, $tag the
+ * rest. Used for MP3 files and for the ID3 chunk of a WAV.
+ */
+function id3v2_frames(string $head, string $tag): array
+{
+    $out   = ['title' => '', 'artist' => '', 'album' => '', 'cover' => null];
+    $ver   = ord($head[3]);
+    $flags = ord($head[5]);
+    if ($ver < 4 && ($flags & 0x80)) {
+        $tag = str_replace("\xFF\x00", "\xFF", $tag);   // whole-tag unsynchronisation
+    }
+    $pos = 0;
+    if ($ver >= 3 && ($flags & 0x40) && strlen($tag) >= 4) {   // extended header
+        $pos = $ver === 3 ? 4 + unpack('N', substr($tag, 0, 4))[1]
+            : ((ord($tag[0]) << 21) | (ord($tag[1]) << 14) | (ord($tag[2]) << 7) | ord($tag[3]));
+    }
+    $idLen  = $ver === 2 ? 3 : 4;
+    $hdrLen = $ver === 2 ? 6 : 10;
+    $covers = [];
+    while ($pos + $hdrLen <= strlen($tag)) {
+        $id = substr($tag, $pos, $idLen);
+        if (!preg_match('~^[A-Z0-9]+$~', $id)) {
+            break;   // padding reached
+        }
+        if ($ver === 2) {
+            $size = (ord($tag[$pos + 3]) << 16) | (ord($tag[$pos + 4]) << 8) | ord($tag[$pos + 5]);
+            $fmt  = 0;
+        } elseif ($ver === 3) {
+            $size = unpack('N', substr($tag, $pos + 4, 4))[1];
+            $fmt  = ord($tag[$pos + 9]);
+        } else {
+            $size = (ord($tag[$pos + 4]) << 21) | (ord($tag[$pos + 5]) << 14) | (ord($tag[$pos + 6]) << 7) | ord($tag[$pos + 7]);
+            $fmt  = ord($tag[$pos + 9]);
+        }
+        $data = substr($tag, $pos + $hdrLen, $size);
+        $pos += $hdrLen + $size;
+        if ($size <= 0) {
+            continue;
+        }
+        // skip compressed or encrypted frames
+        if (($ver === 3 && ($fmt & 0xC0)) || ($ver === 4 && ($fmt & 0x0C))) {
+            continue;
+        }
+        if ($ver === 3 && ($fmt & 0x20)) {
+            $data = substr($data, 1);   // grouping identity
+        }
+        if ($ver === 4) {
+            if ($fmt & 0x40) {
+                $data = substr($data, 1);   // grouping identity
+            }
+            if ($fmt & 0x01) {
+                $data = substr($data, 4);   // data length indicator
+            }
+            if ($fmt & 0x02) {
+                $data = str_replace("\xFF\x00", "\xFF", $data);
+            }
+        }
+        switch ($id) {
+            case 'TIT2': case 'TT2':
+                $out['title'] = $out['title'] ?: id3_text($data);
+                break;
+            case 'TPE1': case 'TP1':
+                $out['artist'] = $out['artist'] ?: id3_text($data);
+                break;
+            case 'TALB': case 'TAL':
+                $out['album'] = $out['album'] ?: id3_text($data);
+                break;
+            case 'APIC': case 'PIC':
+                $enc = ord($data[0] ?? "\0");
+                if ($id === 'PIC') {
+                    $type = ord($data[4] ?? "\0");
+                    $img  = id3_after_terminated(substr($data, 5), $enc);
+                } else {
+                    $mimeEnd = strpos($data, "\0", 1);
+                    if ($mimeEnd === false) {
+                        break;
+                    }
+                    $type = ord($data[$mimeEnd + 1] ?? "\0");
+                    $img  = id3_after_terminated(substr($data, $mimeEnd + 2), $enc);
+                }
+                if ($img !== '') {
+                    $covers[$type] ??= $img;
+                }
+                break;
+        }
+    }
+    $out['cover'] = $covers[3] ?? (reset($covers) ?: null);   // 3 = front cover
+    return $out;
+}
+
+/**
  * Reads title, artist, album and the cover image (binary) from ID3 tags.
  * Missing values are empty strings / null.
  */
@@ -153,89 +251,8 @@ function id3_read(string $path): array
     }
     $head = (string) fread($fh, 10);
     if (id3v2_size($head) > 0) {
-        $ver   = ord($head[3]);
-        $flags = ord($head[5]);
-        $want  = min(id3v2_size($head) - 10, 16 * 1024 * 1024);
-        $tag   = $want > 0 ? (string) fread($fh, $want) : '';
-        if ($ver < 4 && ($flags & 0x80)) {
-            $tag = str_replace("\xFF\x00", "\xFF", $tag);   // whole-tag unsynchronisation
-        }
-        $pos = 0;
-        if ($ver >= 3 && ($flags & 0x40) && strlen($tag) >= 4) {   // extended header
-            $pos = $ver === 3 ? 4 + unpack('N', substr($tag, 0, 4))[1]
-                : ((ord($tag[0]) << 21) | (ord($tag[1]) << 14) | (ord($tag[2]) << 7) | ord($tag[3]));
-        }
-        $idLen  = $ver === 2 ? 3 : 4;
-        $hdrLen = $ver === 2 ? 6 : 10;
-        $covers = [];
-        while ($pos + $hdrLen <= strlen($tag)) {
-            $id = substr($tag, $pos, $idLen);
-            if (!preg_match('~^[A-Z0-9]+$~', $id)) {
-                break;   // padding reached
-            }
-            if ($ver === 2) {
-                $size = (ord($tag[$pos + 3]) << 16) | (ord($tag[$pos + 4]) << 8) | ord($tag[$pos + 5]);
-                $fmt  = 0;
-            } elseif ($ver === 3) {
-                $size = unpack('N', substr($tag, $pos + 4, 4))[1];
-                $fmt  = ord($tag[$pos + 9]);
-            } else {
-                $size = (ord($tag[$pos + 4]) << 21) | (ord($tag[$pos + 5]) << 14) | (ord($tag[$pos + 6]) << 7) | ord($tag[$pos + 7]);
-                $fmt  = ord($tag[$pos + 9]);
-            }
-            $data = substr($tag, $pos + $hdrLen, $size);
-            $pos += $hdrLen + $size;
-            if ($size <= 0) {
-                continue;
-            }
-            // skip compressed or encrypted frames
-            if (($ver === 3 && ($fmt & 0xC0)) || ($ver === 4 && ($fmt & 0x0C))) {
-                continue;
-            }
-            if ($ver === 3 && ($fmt & 0x20)) {
-                $data = substr($data, 1);   // grouping identity
-            }
-            if ($ver === 4) {
-                if ($fmt & 0x40) {
-                    $data = substr($data, 1);   // grouping identity
-                }
-                if ($fmt & 0x01) {
-                    $data = substr($data, 4);   // data length indicator
-                }
-                if ($fmt & 0x02) {
-                    $data = str_replace("\xFF\x00", "\xFF", $data);
-                }
-            }
-            switch ($id) {
-                case 'TIT2': case 'TT2':
-                    $out['title'] = $out['title'] ?: id3_text($data);
-                    break;
-                case 'TPE1': case 'TP1':
-                    $out['artist'] = $out['artist'] ?: id3_text($data);
-                    break;
-                case 'TALB': case 'TAL':
-                    $out['album'] = $out['album'] ?: id3_text($data);
-                    break;
-                case 'APIC': case 'PIC':
-                    $enc = ord($data[0] ?? "\0");
-                    if ($id === 'PIC') {
-                        $type = ord($data[4] ?? "\0");
-                        $img  = id3_after_terminated(substr($data, 5), $enc);
-                    } else {
-                        $mimeEnd = strpos($data, "\0", 1);
-                        if ($mimeEnd === false) {
-                            break;
-                        }
-                        $type = ord($data[$mimeEnd + 1] ?? "\0");
-                        $img  = id3_after_terminated(substr($data, $mimeEnd + 2), $enc);
-                    }
-                    if ($img !== '') {
-                        $covers[$type] ??= $img;
-                    }
-                    break;
-            }
-        }
-        $out['cover'] = $covers[3] ?? (reset($covers) ?: null);   // 3 = front cover
+        $want = min(id3v2_size($head) - 10, 16 * 1024 * 1024);
+        $out  = id3v2_frames($head, $want > 0 ? (string) fread($fh, $want) : '');
     }
     // ID3v1 as fallback for missing texts
     $size = filesize($path);
@@ -251,6 +268,235 @@ function id3_read(string $path): array
     }
     fclose($fh);
     return $out;
+}
+
+/* =====================================================================================
+ * Reading FLAC and WAV files
+ * ===================================================================================== */
+
+/**
+ * Reads a FLAC file: STREAMINFO (sample rate, bits, channels, length), Vorbis comments
+ * (TITLE, ARTIST, ALBUM) and the front cover (PICTURE). A leading ID3v2 tag is skipped.
+ * Returns the fields of track_probe() or null if it is not a FLAC file.
+ */
+function flac_read(string $path): ?array
+{
+    $fh = fopen($path, 'rb');
+    if (!$fh) {
+        return null;
+    }
+    try {
+        fseek($fh, id3v2_size((string) fread($fh, 10)));
+        if (fread($fh, 4) !== 'fLaC') {
+            return null;
+        }
+        $info   = null;
+        $tags   = ['title' => '', 'artist' => '', 'album' => '', 'cover' => null];
+        $covers = [];
+        for ($blocks = 0; $blocks < 256; $blocks++) {
+            $h = (string) fread($fh, 4);
+            if (strlen($h) < 4) {
+                break;
+            }
+            $last = (ord($h[0]) & 0x80) !== 0;
+            $type = ord($h[0]) & 0x7F;
+            $len  = (ord($h[1]) << 16) | (ord($h[2]) << 8) | ord($h[3]);
+            if ($type === 0 && $len >= 34) {
+                $si = (string) fread($fh, $len);
+                $x  = unpack('J', substr($si, 10, 8))[1];
+                $info = [
+                    'sample_rate' => ($x >> 44) & 0xFFFFF,
+                    'channels'    => (($x >> 41) & 0x7) + 1,
+                    'bits'        => (($x >> 36) & 0x1F) + 1,
+                    'samples'     => $x & 0xFFFFFFFFF,
+                ];
+            } elseif ($type === 4 && $len <= 1024 * 1024) {
+                $vc  = (string) fread($fh, $len);
+                $pos = 4 + (unpack('V', substr($vc, 0, 4))[1] ?? 0);   // vendor string
+                $n   = strlen($vc) >= $pos + 4 ? unpack('V', substr($vc, $pos, 4))[1] : 0;
+                $pos += 4;
+                $seen = [];
+                for ($i = 0; $i < $n && $pos + 4 <= strlen($vc); $i++) {
+                    $l     = unpack('V', substr($vc, $pos, 4))[1];
+                    $entry = substr($vc, $pos + 4, $l);
+                    $pos  += 4 + $l;
+                    [$key, $value] = array_pad(explode('=', $entry, 2), 2, '');
+                    $key = strtolower($key);
+                    if (in_array($key, ['title', 'artist', 'album'], true) && ($value = clean_text(text_from_8bit($value))) !== '') {
+                        $seen[$key][] = $value;
+                    }
+                }
+                foreach ($seen as $key => $values) {
+                    $tags[$key] = implode(', ', array_unique($values));
+                }
+            } elseif ($type === 6 && $len <= 16 * 1024 * 1024) {
+                $pic  = (string) fread($fh, $len);
+                $kind = unpack('N', substr($pic, 0, 4))[1] ?? 0;
+                $pos  = 4;
+                $pos += 4 + (unpack('N', substr($pic, $pos, 4))[1] ?? 0);   // MIME type
+                $pos += 4 + (unpack('N', substr($pic, $pos, 4))[1] ?? 0);   // description
+                $pos += 16;                                                  // width, height, depth, colours
+                $size = strlen($pic) >= $pos + 4 ? unpack('N', substr($pic, $pos, 4))[1] : 0;
+                $img  = substr($pic, $pos + 4, $size);
+                if ($img !== '') {
+                    $covers[$kind] ??= $img;
+                }
+            } else {
+                fseek($fh, $len, SEEK_CUR);
+            }
+            if ($last) {
+                break;
+            }
+        }
+    } finally {
+        fclose($fh);
+    }
+    if ($info === null || $info['sample_rate'] <= 0 || $info['samples'] <= 0) {
+        return null;
+    }
+    $tags['cover'] = $covers[3] ?? (reset($covers) ?: null);   // 3 = front cover
+    $duration = $info['samples'] / $info['sample_rate'];
+    return [
+        'format'      => 'flac',
+        'duration'    => (int) round($duration),
+        'bitrate'     => (int) round(filesize($path) * 8 / max(1, $duration) / 1000),
+        'sample_rate' => $info['sample_rate'],
+        'bits'        => $info['bits'],
+        'channels'    => $info['channels'],
+        'tags'        => $tags,
+    ];
+}
+
+/**
+ * Reads a WAV file with PCM audio: format chunk, length from the data chunk, title,
+ * artist and album from the INFO list (INAM, IART, IPRD) or an ID3 chunk. Returns the
+ * fields of track_probe(), null if it is not a WAV file, or ['error' => …] for a WAV
+ * that is not PCM (compressed or floating point).
+ */
+function wav_read(string $path): ?array
+{
+    $fh = fopen($path, 'rb');
+    if (!$fh) {
+        return null;
+    }
+    $fileSize = (int) filesize($path);
+    $fmt      = null;
+    $data     = 0;
+    $tags     = ['title' => '', 'artist' => '', 'album' => '', 'cover' => null];
+    try {
+        $riff = (string) fread($fh, 12);
+        if (strlen($riff) < 12 || !str_starts_with($riff, 'RIFF') || substr($riff, 8, 4) !== 'WAVE') {
+            return null;
+        }
+        for ($chunks = 0; $chunks < 1024; $chunks++) {
+            $h = (string) fread($fh, 8);
+            if (strlen($h) < 8) {
+                break;
+            }
+            $id   = substr($h, 0, 4);
+            $size = unpack('V', substr($h, 4, 4))[1];
+            $at   = ftell($fh);
+            if ($id === 'fmt ' && $size >= 16) {
+                $f   = (string) fread($fh, min($size, 64));
+                $fmt = unpack('vformat/vchannels/Vrate/Vbyterate/vblock/vbits', $f);
+                if ($fmt['format'] === 0xFFFE && strlen($f) >= 26) {
+                    $fmt['format'] = unpack('v', substr($f, 24, 2))[1];   // WAVE_FORMAT_EXTENSIBLE: the sub format
+                }
+            } elseif ($id === 'data') {
+                $data = min($size, $fileSize - $at);   // a size of 0xFFFFFFFF or a cut file: what is there
+            } elseif ($id === 'LIST' && $size >= 4 && $size <= 1024 * 1024) {
+                $list = (string) fread($fh, $size);
+                if (str_starts_with($list, 'INFO')) {
+                    for ($pos = 4; $pos + 8 <= strlen($list);) {
+                        $sub   = substr($list, $pos, 4);
+                        $len   = unpack('V', substr($list, $pos + 4, 4))[1];
+                        $value = clean_text(text_from_8bit(explode("\0", substr($list, $pos + 8, $len))[0]));
+                        $pos  += 8 + $len + ($len & 1);
+                        $key   = ['INAM' => 'title', 'IART' => 'artist', 'IPRD' => 'album'][$sub] ?? null;
+                        if ($key !== null && $tags[$key] === '') {
+                            $tags[$key] = $value;
+                        }
+                    }
+                }
+            } elseif (($id === 'id3 ' || $id === 'ID3 ') && $size > 10 && $size <= 16 * 1024 * 1024) {
+                $tag = (string) fread($fh, $size);
+                if (id3v2_size($tag) > 0) {
+                    $id3 = id3v2_frames(substr($tag, 0, 10), substr($tag, 10, id3v2_size($tag) - 10));
+                    foreach (['title', 'artist', 'album'] as $k) {
+                        $tags[$k] = $id3[$k] ?: $tags[$k];   // ID3 is the richer source
+                    }
+                    $tags['cover'] = $id3['cover'];
+                }
+            }
+            if (fseek($fh, $at + $size + ($size & 1)) !== 0 || $at + $size >= $fileSize) {
+                break;
+            }
+        }
+    } finally {
+        fclose($fh);
+    }
+    if ($fmt === null || $data <= 0 || $fmt['rate'] <= 0 || $fmt['channels'] <= 0 || $fmt['bits'] <= 0) {
+        return null;
+    }
+    if ($fmt['format'] !== 1) {
+        return ['error' => 'nur unkomprimiertes PCM'];
+    }
+    $duration = $data / ($fmt['rate'] * $fmt['channels'] * intdiv($fmt['bits'] + 7, 8));
+    return [
+        'format'      => 'wav',
+        'duration'    => (int) round($duration),
+        'bitrate'     => (int) round($fmt['rate'] * $fmt['channels'] * $fmt['bits'] / 1000),
+        'sample_rate' => $fmt['rate'],
+        'bits'        => $fmt['bits'],
+        'channels'    => $fmt['channels'],
+        'tags'        => $tags,
+    ];
+}
+
+/**
+ * Checks a file and reads what the library keeps: format ('mp3', 'flac', 'wav'),
+ * duration, bitrate, sample rate, bits (0 for MP3), channels and the tags. Null if it is
+ * none of the three; ['error' => …] for a WAV the library does not take.
+ */
+function track_probe(string $path): ?array
+{
+    $flac = flac_read($path);
+    if ($flac !== null) {
+        return $flac;
+    }
+    $wav = wav_read($path);
+    if ($wav !== null) {
+        return $wav;
+    }
+    $mp3 = mp3_info($path);
+    return $mp3 === null ? null : ['format' => 'mp3', 'bits' => 0, 'tags' => id3_read($path)] + $mp3;
+}
+
+/** Why Sonos does not play a track, or null if it does. Unknown values (old rows) pass. */
+function track_sonos_note(array $t): ?string
+{
+    $format = (string) ($t['format'] ?? 'mp3');
+    $rate   = (int) ($t['sample_rate'] ?? 0);
+    $bits   = (int) ($t['bits'] ?? 0);
+    $ch     = (int) ($t['channels'] ?? 0);
+    $max    = $format === 'wav' ? 16 : 24;
+    return match (true) {
+        $rate > 48000                     => rtrim(rtrim(number_format($rate / 1000, 1, ',', ''), '0'), ',') . ' kHz, Sonos spielt höchstens 48 kHz',
+        $format !== 'mp3' && $bits > $max => $bits . ' Bit, Sonos spielt ' . strtoupper($format) . ' mit höchstens ' . $max . ' Bit',
+        $ch > 2                           => $ch . ' Kanäle, Sonos spielt nur Mono und Stereo',
+        default                           => null,
+    };
+}
+
+function track_sonos_ok(array $t): bool
+{
+    return track_sonos_note($t) === null;
+}
+
+/** MIME type of a track's file. */
+function track_mime(array $t): string
+{
+    return TRACK_FORMATS[(string) ($t['format'] ?? 'mp3')] ?? 'audio/mpeg';
 }
 
 /* =====================================================================================
@@ -303,6 +549,11 @@ function track_public(array $t): array
         'album'     => $t['album'],
         'duration'  => (int) $t['duration'],
         'bitrate'   => (int) $t['bitrate'],
+        'format'    => (string) ($t['format'] ?? 'mp3'),
+        'sample_rate' => (int) ($t['sample_rate'] ?? 0),
+        'bits'      => (int) ($t['bits'] ?? 0),
+        'channels'  => (int) ($t['channels'] ?? 0),
+        'sonos'     => track_sonos_note($t),   // null: plays on Sonos, else why not
         'size'      => (int) $t['size'],
         'orig_name' => $t['orig_name'],
         'cover_url' => logo_url($t['cover'], 1),
@@ -349,17 +600,20 @@ function track_find_duplicate(int $size, string $sha1): ?array
 }
 
 /**
- * Imports an MP3 file into the library: checks it, reads tags and duration, moves it
+ * Imports an MP3, FLAC or WAV file into the library: checks it, reads tags and duration, moves it
  * to www/media/tracks/ and stores the cover. Returns the track row with 'duplicate'
  * set if the same file was already in the library: then nothing is stored twice (a
  * missing audio file of that track is restored) and the source file is removed.
  */
 function track_import(string $path, string $origName): array
 {
-    $origName = clean_text(basename(str_replace('\\', '/', $origName))) ?: 'upload.mp3';
-    $info     = mp3_info($path);
+    $origName = clean_text(basename(str_replace('\\', '/', $origName))) ?: 'upload';
+    $info     = track_probe($path);
     if ($info === null) {
-        throw new InputError([], '„' . $origName . '“ ist keine MP3-Datei.');
+        throw new InputError([], '„' . $origName . '“ ist keine MP3-, FLAC- oder WAV-Datei.');
+    }
+    if (isset($info['error'])) {
+        throw new InputError([], '„' . $origName . '“: WAV-Dateien gehen ' . $info['error'] . '.');
     }
     $size = (int) filesize($path);
     $sha1 = (string) sha1_file($path);
@@ -378,8 +632,8 @@ function track_import(string $path, string $origName): array
         return $existing + ['duplicate' => true];
     }
 
-    $tags   = id3_read($path);
-    $file   = bin2hex(random_bytes(16)) . '.mp3';
+    $tags   = $info['tags'];
+    $file   = bin2hex(random_bytes(16)) . '.' . $info['format'];
     $target = track_dir() . '/' . $file;
     if (!move_file($path, $target)) {
         throw new InputError([], 'Datei konnte nicht gespeichert werden. Schreibrechte für media/tracks prüfen.');
@@ -395,11 +649,12 @@ function track_import(string $path, string $origName): array
     }
     $fallback = clean_text((string) preg_replace('~[_\s]+~', ' ', pathinfo($origName, PATHINFO_FILENAME)));
     try {
-        q('INSERT INTO r1_tracks (file, orig_name, title, artist, album, duration, bitrate, size, sha1, cover, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+        q('INSERT INTO r1_tracks (file, orig_name, title, artist, album, duration, bitrate, format, sample_rate, bits, channels, size, sha1, cover, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
             $file, mb_substr($origName, 0, 255), mb_substr($tags['title'] ?: ($fallback ?: 'Unbenannt'), 0, 200),
             mb_substr($tags['artist'], 0, 200), mb_substr($tags['album'], 0, 200),
-            $info['duration'], $info['bitrate'], $size, $sha1, $cover, now_sql(), now_sql(),
+            $info['duration'], $info['bitrate'], $info['format'], $info['sample_rate'], $info['bits'], $info['channels'],
+            $size, $sha1, $cover, now_sql(), now_sql(),
         ]);
     } catch (Throwable $e) {
         // nothing half imported stays behind; the source file goes back where it was
@@ -510,13 +765,17 @@ function playlist_add_tracks(int $playlistId, array $trackIds): void
     playlist_set_tracks($playlistId, array_merge($current, array_map('intval', $trackIds)));
 }
 
-/** Number of tracks and total duration per playlist id. */
+/** Number of tracks and total duration per playlist id; 'sonos': the tracks Sonos plays. */
 function playlist_stats(): array
 {
     $out = [];
-    foreach (q('SELECT p.playlist_id, COUNT(*) AS n, COALESCE(SUM(t.duration), 0) AS d
-                FROM r1_playlist_tracks p JOIN r1_tracks t ON t.id = p.track_id GROUP BY p.playlist_id')->fetchAll() as $r) {
-        $out[(int) $r['playlist_id']] = ['tracks' => (int) $r['n'], 'duration' => (int) $r['d']];
+    foreach (q('SELECT p.playlist_id, t.duration, t.format, t.sample_rate, t.bits, t.channels
+                FROM r1_playlist_tracks p JOIN r1_tracks t ON t.id = p.track_id')->fetchAll() as $t) {
+        $id = (int) $t['playlist_id'];
+        $out[$id] ??= ['tracks' => 0, 'duration' => 0, 'sonos' => 0];
+        $out[$id]['tracks']++;
+        $out[$id]['duration'] += (int) $t['duration'];
+        $out[$id]['sonos']    += track_sonos_ok($t) ? 1 : 0;
     }
     return $out;
 }
@@ -623,14 +882,14 @@ function upload_finish(string $id, string $name): array
     }
 }
 
-/** MP3 files waiting in the FTP inbox. */
+/** MP3, FLAC and WAV files waiting in the FTP inbox. */
 function inbox_files(): array
 {
-    return is_dir(inbox_dir()) ? array_values(array_filter(glob(inbox_dir() . '/*') ?: [], static fn($f) => is_file($f) && preg_match('~\.mp3$~i', $f))) : [];
+    return is_dir(inbox_dir()) ? array_values(array_filter(glob(inbox_dir() . '/*') ?: [], static fn($f) => is_file($f) && preg_match('~\.(mp3|flac|wav)$~i', $f))) : [];
 }
 
 /**
- * Imports all MP3 files from the inbox. Returns [tracks, errors]; tracks that were in
+ * Imports all MP3, FLAC and WAV files from the inbox. Returns [tracks, errors]; tracks that were in
  * the library already come back with 'duplicate' set. Files changed during the last
  * 15 seconds are skipped, they may still be uploading.
  */

@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-const SCHEMA_VERSION = 12;  // 1: stations (1.0)  2: playlists and tracks (1.1)  3: duplicate check (1.2)  4: categories (1.3)  5: listening status (1.5)  6: posting (1.9)  7: now playing (1.10)  8: called addresses (1.10.2)  9: origin (1.21)  10: YouTube (1.28)  11: profiles (1.32)  12: deleting posts (1.33)
+const SCHEMA_VERSION = 13;  // 1: stations (1.0)  2: playlists and tracks (1.1)  3: duplicate check (1.2)  4: categories (1.3)  5: listening status (1.5)  6: posting (1.9)  7: now playing (1.10)  8: called addresses (1.10.2)  9: origin (1.21)  10: YouTube (1.28)  11: profiles (1.32)  12: deleting posts (1.33)  13: FLAC and WAV (1.34)
 
 function db(): PDO
 {
@@ -283,6 +283,17 @@ function db_migrate_locked(): void
                 ADD COLUMN masto_deleted INT UNSIGNED NULL AFTER masto_id,
                 ADD COLUMN delete_tries TINYINT UNSIGNED NOT NULL DEFAULT 0,
                 ADD COLUMN delete_error VARCHAR(255) NULL');
+        }
+    }
+    if ($current < 13) {
+        // 1.34: FLAC and WAV besides MP3. Format, sample rate, bits and channels say whether
+        // Sonos plays a track; tracks from before are MP3s (0: not read, they pass)
+        if (!q("SHOW COLUMNS FROM r1_tracks LIKE 'format'")->fetch()) {
+            db()->exec("ALTER TABLE r1_tracks
+                ADD COLUMN format VARCHAR(8) NOT NULL DEFAULT 'mp3' AFTER bitrate,
+                ADD COLUMN sample_rate INT UNSIGNED NOT NULL DEFAULT 0 AFTER format,
+                ADD COLUMN bits TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER sample_rate,
+                ADD COLUMN channels TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER bits");
         }
     }
     setting_set('schema', (string) SCHEMA_VERSION);

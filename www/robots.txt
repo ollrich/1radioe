@@ -1,6 +1,6 @@
 # 1radiœ: the web app may be found, in English (/) and German (/de/).
 # Not pages: the admin, the interfaces for Sonos and apps, the playlist files
-# and the MP3 tracks. /de/ reaches every address as well, so both forms.
+# and the tracks. /de/ reaches every address as well, so both forms.
 User-agent: *
 Allow: /
 Disallow: /admin/

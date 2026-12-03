@@ -1,10 +1,10 @@
 <?php
 /**
- * GET /api/playlists: the MP3 playlists with their tracks, for the Android app.
+ * GET /api/playlists: the playlists (MP3, FLAC, WAV) with their tracks, for the Android app.
  *
  * Always with a key of the profile asked for, the header X-1radioe-Token (a key from the
  * admin, Hörgeräte, made for Olli or Cathy), because the list names the direct addresses
- * of the MP3 files: no profile (Olli) with Olli's key, ?profile=cathy with Cathy's.
+ * of the track files: no profile (Olli) with Olli's key, ?profile=cathy with Cathy's.
  * 401 without a valid key, 403 with a key of the other profile, 400 for an unknown profile.
  *
  * Positions ("sort") are in the same counting as the stations of stations.json for the
