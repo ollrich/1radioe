@@ -174,7 +174,7 @@ function track_inner(array $t, ?array $playlist = null): string
     return '<id>track:' . (int) $t['id'] . '</id>'
         . '<itemType>track</itemType>'
         . '<title>' . esc($t['title']) . '</title>'
-        . '<mimeType>audio/mpeg</mimeType>'
+        . '<mimeType>' . track_mime($t) . '</mimeType>'
         . '<trackMetadata>'
         . ($t['artist'] !== '' ? '<artist>' . esc($t['artist']) . '</artist>' : '')
         . ($t['album'] !== '' ? '<album>' . esc($t['album']) . '</album>' : '')
@@ -192,7 +192,7 @@ function item_xml(array $item, array $stats = [], ?array $playlist = null, array
         return '<mediaMetadata>' . track_inner($item, $playlist) . '</mediaMetadata>';
     }
     if ($item['kind'] === 'playlist') {
-        return collection_xml($item, $stats[(int) $item['id']]['tracks'] ?? 0);
+        return collection_xml($item, $stats[(int) $item['id']]['sonos'] ?? 0);
     }
     if ($item['kind'] === 'category') {
         $inside = sonos_visible($rows, $stats, (int) $item['id']);
@@ -264,8 +264,8 @@ try {
     endpoint_seen();
     switch ($call->localName) {
         // Lists: "root" is the top level, a category id lists its streams and playlists,
-        // a playlist id its tracks. Empty playlists and categories and tracks whose MP3
-        // file is missing are left out.
+        // a playlist id its tracks. Empty playlists and categories, tracks whose file is
+        // missing and tracks Sonos cannot play (over 48 kHz and the like) are left out.
         case 'getMetadata':
             $id    = $param('id', 'root');
             $index = max(0, (int) $param('index', '0'));
@@ -278,7 +278,7 @@ try {
                 respond('getMetadata', list_result($items, $index, $count, static fn($i) => item_xml($i, $stats, null, $rows)));
             }
             $playlist = station($id, 'playlist');
-            $tracks   = array_filter(playlist_tracks((int) $playlist['id']), 'track_file_exists');
+            $tracks   = array_filter(playlist_tracks((int) $playlist['id']), static fn($t) => track_file_exists($t) && track_sonos_ok($t));
             respond('getMetadata', list_result(array_values($tracks), $index, $count, static fn($t) => item_xml($t, [], $playlist)));
 
         case 'getMediaMetadata':
@@ -293,7 +293,7 @@ try {
             $item = station($id);
             respond('getExtendedMetadata', $item['kind'] === 'stream' ? item_xml($item) : item_xml($item, playlist_stats(), null, stations_all(true)));
 
-        // Playback: the stream address (.pls/.m3u are resolved) or the MP3 file of a track.
+        // Playback: the stream address (.pls/.m3u are resolved) or the file of a track.
         // For a stream this is also the start of the listening status.
         case 'getMediaURI':
             $id = $param('id');

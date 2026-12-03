@@ -44,7 +44,7 @@ function admin_boot(): ?string
 
 /** Rules for the public media folder: files only, never scripts, no listing. */
 const MEDIA_HTACCESS = <<<'HT'
-# 1radiœ media (logos, covers, MP3 tracks). Created by the app.
+# 1radiœ media (logos, covers, tracks). Created by the app.
 Options -Indexes -ExecCGI
 <FilesMatch "\.(?i:php\d?|phtml|phar|pht|cgi|pl|py|sh|htm|html|svg)$">
     Require all denied
@@ -52,12 +52,14 @@ Options -Indexes -ExecCGI
 <IfModule mod_headers.c>
     Header set X-Content-Type-Options "nosniff"
     # file names are random and never reused, so caches may keep files for a year
-    <FilesMatch "\.(?i:jpg|png|mp3)$">
+    <FilesMatch "\.(?i:jpg|png|mp3|flac|wav)$">
         Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
 </IfModule>
 <IfModule mod_mime.c>
     AddType audio/mpeg .mp3
+    AddType audio/flac .flac
+    AddType audio/wav .wav
 </IfModule>
 
 HT;

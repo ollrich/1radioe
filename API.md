@@ -7,7 +7,7 @@ Was eine eigene App von einer 1radiœ-Installation braucht. Stand 1.32.2. Alle A
 | Adresse | Methode | Wofür |
 |---|---|---|
 | `/api/stations.json` | GET | Sender, Kategorien, Logos, Stream-Adressen; `?profile=<profil-2>` für die Liste von Profil 2 |
-| `/api/playlists` | GET | MP3-Playlists mit ihren Tracks; immer mit dem Schlüssel des Profils |
+| `/api/playlists` | GET | Track-Playlists mit ihren Tracks; immer mit dem Schlüssel des Profils |
 | `/api/status` | GET | welche Sender gerade gehört werden (die Balken) und welcher zuletzt |
 | `/api/nowplaying?id=<id>` | GET | laufender Song eines Senders |
 | `/api/listen` | POST | die App meldet: dieser Sender läuft, oder nicht mehr |
@@ -21,7 +21,7 @@ Zwei Listen aus demselben Bestand. Die Namen der Profile, die als `profile` übe
 * **Profil 1** ist der Standard: ohne `profile` (oder mit `?profile=<profil-1>`) kommt seine Liste, dieselbe wie in Web-App, Sonos und den Playlist-Dateien.
 * **Profil 2:** `?profile=<profil-2>` an `stations.json` und `playlists`. Diese Liste gibt es nur für die App, nicht in der öffentlichen Web-App, nicht in Sonos und nicht in `streams.m3u`/`streams.xspf`. `stations.json` braucht keinen Schlüssel, `playlists` den Schlüssel von Profil 2.
 * **Unbekanntes Profil:** `400` mit `{"error": "unknown profile", "profiles": ["<profil-1>", "<profil-2>"]}`, nie stillschweigend die Liste von Profil 1.
-* **Zuordnung:** In der Verwaltung hat jeder Sender und jede MP3-Playlist zwei Häkchen „Sichtbar für Profil 1 / Profil 2“, beide möglich. Kategorien folgen ihrem Inhalt: Eine Kategorie erscheint in einem Profil nur, wenn sie dort sichtbare Sender oder Playlists hat. Die Track-Bibliothek ist gemeinsam, ein Track ist über seine Playlists sichtbar.
+* **Zuordnung:** In der Verwaltung hat jeder Sender und jede Track-Playlist zwei Häkchen „Sichtbar für Profil 1 / Profil 2“, beide möglich. Kategorien folgen ihrem Inhalt: Eine Kategorie erscheint in einem Profil nur, wenn sie dort sichtbare Sender oder Playlists hat. Die Track-Bibliothek ist gemeinsam, ein Track ist über seine Playlists sichtbar.
 * **Antwort:** gleiches Format für beide Profile, dazu `"profile"` mit dem Namen des Profils. Der `ETag` enthält das Profil, nach einem Wechsel bekommt die App also nie ein `304` für die andere Liste. Logo- und Cover-Adressen von Sendern und Playlists sind für beide Profile gleich, Kategorie-Raster nicht (siehe `logo`).
 * **Schlüssel:** In der Verwaltung (Hörgeräte) wird jeder Schlüssel für ein Profil erzeugt. Der Schlüssel von Profil 1 meldet den Hörstatus und liest dessen Playlists, der von Profil 2 liest nur die Playlists von Profil 2.
 * **Hörstatus:** nur Profil 1. `POST /api/listen` mit dem Schlüssel von Profil 2 gibt `403` mit `{"error": "no listening status for this profile"}`. `/api/status` ist für beide gleich.
@@ -58,18 +58,18 @@ Zwei Listen aus demselben Bestand. Die Namen der Profile, die als `profile` übe
 ```
 
 * **`id`** ist dauerhaft (es ist die SMAPI-ID, die auch Sonos in Favoriten speichert). Damit merkt sich die App Favoriten und meldet den Hörstatus.
-* **Reihenfolge und Ebenen:** wie in der Verwaltung und in Sonos. `category` ist `null` (oberste Ebene) oder die `id` einer Kategorie. `sort` zählt innerhalb der Ebene ab 1: Sender ohne Kategorie, Kategorien und MP3-Playlists teilen sich die Plätze der obersten Ebene, Sender und Playlists einer Kategorie zählen darin neu ab 1. Die Plätze der Playlists stehen in `/api/playlists`; in `stations.json` fehlen sie, dort hat `sort` also Lücken. Die App sortiert nach `sort` und nummeriert selbst. Eine Kategorie erscheint nur, wenn sie aktive Sender oder Playlists des Profils hat.
+* **Reihenfolge und Ebenen:** wie in der Verwaltung und in Sonos. `category` ist `null` (oberste Ebene) oder die `id` einer Kategorie. `sort` zählt innerhalb der Ebene ab 1: Sender ohne Kategorie, Kategorien und Track-Playlists teilen sich die Plätze der obersten Ebene, Sender und Playlists einer Kategorie zählen darin neu ab 1. Die Plätze der Playlists stehen in `/api/playlists`; in `stations.json` fehlen sie, dort hat `sort` also Lücken. Die App sortiert nach `sort` und nummeriert selbst. Eine Kategorie erscheint nur, wenn sie aktive Sender oder Playlists des Profils hat.
 * **`streams`**: bisher immer genau einer. `format` ist der MIME-Typ (`audio/mpeg`, `audio/aac`, `application/ogg`, `application/vnd.apple.mpegURL` für HLS, `audio/flac`). `.pls` und `.m3u` sind schon zur Stream-Adresse aufgelöst. `https: false` heißt: nur per HTTP erreichbar.
 * **Umleitungen:** Viele Streams leiten weiter, manche bei jedem Abruf auf einen anderen Server. Die App spielt immer die Adresse aus `stations.json`, nie eine umgeleitete, die sie sich gemerkt hat.
 * **`logo`**: 600 × 600 px, JPEG oder PNG, oder `null`. Der Dateiname ändert sich mit jedem neuen Logo, `sha256` erlaubt einen Abgleich ohne Download. Kategorien ohne eigenes Bild haben ein Raster aus bis zu vier Logos, gebildet nur aus den Einträgen, die das Profil in der Kategorie sieht.
 * **`description`** gibt es bei Sendern und (seit 1.30.2) bei Kategorien, die App zeigt sie unter dem Namen wie die Web-App. Leer, wenn nichts eingetragen ist.
 * **`website`, `country`, `city`**: leer bzw. `null`, wenn nichts eingetragen ist. `country` ist ein ISO-3166-Code (`GB`, `FR`, `DE`), den Namen setzt die App in ihrer Sprache ein.
-* **Nicht enthalten:** MP3-Playlists und Tracks (die kommen aus `/api/playlists`), SoundCloud-Einträge, Deezer-Links und YouTube-Playlists (nur in der Web-App, ihre Bedingungen erlauben kein Abspielen in einer Radio-App, YouTube keinen Ton ohne Bild).
+* **Nicht enthalten:** Track-Playlists und Tracks (die kommen aus `/api/playlists`), SoundCloud-Einträge, Deezer-Links und YouTube-Playlists (nur in der Web-App, ihre Bedingungen erlauben kein Abspielen in einer Radio-App, YouTube keinen Ton ohne Bild).
 * **Zwischenspeichern:** Die Antwort trägt `Cache-Control: no-cache` und einen `ETag`. Mit `If-None-Match: <etag>` kommt `304 Not Modified`, solange sich nichts geändert hat. `version` ändert sich bei jeder Änderung in der Verwaltung.
 
-## MP3-Playlists: `GET /api/playlists`
+## Track-Playlists: `GET /api/playlists`
 
-Immer mit dem Schlüssel des Profils (Header `X-1radioe-Token`), weil die Liste die direkten Adressen der MP3-Dateien nennt: ohne `profile` die Playlists von Profil 1 mit dessen Schlüssel (derselbe wie für `/api/listen`), mit `?profile=<profil-2>` die von Profil 2 mit dessen Schlüssel. Der Server prüft, dass beide zusammenpassen.
+Immer mit dem Schlüssel des Profils (Header `X-1radioe-Token`), weil die Liste die direkten Adressen der Track-Dateien nennt: ohne `profile` die Playlists von Profil 1 mit dessen Schlüssel (derselbe wie für `/api/listen`), mit `?profile=<profil-2>` die von Profil 2 mit dessen Schlüssel. Der Server prüft, dass beide zusammenpassen.
 
 | Fall | Antwort |
 |---|---|
@@ -98,6 +98,7 @@ Immer mit dem Schlüssel des Profils (Header `X-1radioe-Token`), weil die Liste 
           "artist": "Justice",
           "album": null,
           "duration": 233,
+          "format": "mp3",
           "url": "https://<domain>/media/tracks/….mp3",
           "cover": { "url": "https://<domain>/media/….jpg", "sha256": "…", "size": 600 }
         }
@@ -111,8 +112,9 @@ Immer mit dem Schlüssel des Profils (Header `X-1radioe-Token`), weil die Liste 
 * **`category` und `sort`:** in derselben Zählung wie die Sender in `stations.json` desselben Profils. Mit beiden Antworten zusammen ergibt sich die Reihenfolge von Sonos.
 * **Enthalten** sind aktive Playlists des Profils mit mindestens einem Track, dessen Datei vorhanden ist; Tracks ohne Datei fehlen. Leere Playlists fehlen ganz, wie in Sonos.
 * **`artist`, `album`**: `null`, wenn leer. `duration` in Sekunden.
+* **`format`**: `mp3`, `flac` oder `wav` (unkomprimiertes PCM), seit 1.34. Die Liste enthält auch Tracks, die Sonos nicht spielt (über 48 kHz, WAV über 16 Bit, mehr als zwei Kanäle); die App spielt, was ihr Player kann.
 * **`cover`** der Playlist und der Tracks wie `logo` in `stations.json`, oder `null`. Ein Track ohne eigenes Cover nimmt das Cover der Playlist.
-* **`url`**: die MP3-Datei direkt, gestreamt, kein Download nötig. Die Dateinamen sind zufällig und bleiben gleich.
+* **`url`**: die Datei direkt (`.mp3`, `.flac` oder `.wav`), gestreamt, kein Download nötig. Die Dateinamen sind zufällig und bleiben gleich.
 * **Zwischenspeichern:** `Cache-Control: no-cache`, `ETag` aus dem Inhalt selbst (mit Profil). Jede Änderung, auch an einem Track, gibt einen neuen.
 * **Hörstatus:** Tracks werden nicht gemeldet.
 

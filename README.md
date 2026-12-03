@@ -1,6 +1,6 @@
 # 1radiœ
 
-Eigene Radiosender und MP3-Playlists als Dienst in der Sonos-App, dazu eine Web-App mit Player, gepflegt über eine kleine Verwaltung. Läuft auf einfachem PHP-Hosting, ohne Framework und ohne Build-Schritt.
+Eigene Radiosender und Track-Playlists als Dienst in der Sonos-App, dazu eine Web-App mit Player, gepflegt über eine kleine Verwaltung. Läuft auf einfachem PHP-Hosting, ohne Framework und ohne Build-Schritt.
 
 1radiœ ist aus [sns-smapi](https://github.com/ollrich/sns-smapi) entstanden, einem schlanken SMAPI-Dienst in einer PHP-Datei, der eigene Streams auf Sonos bringt. Hier ist daraus eine vollständige Anwendung mit Verwaltung, Web-App, Playlists und Schnittstellen geworden.
 
@@ -8,10 +8,10 @@ Unabhängiges Projekt, nicht mit Sonos, Inc. verbunden.
 
 ## Funktionen
 
-* **Sonos-Dienst** (`smapi.php`): liefert Sonos Sender, MP3-Playlists und Kategorien mit Logos, Beschreibungen, Tracks und Abspieladressen
+* **Sonos-Dienst** (`smapi.php`): liefert Sonos Sender, Track-Playlists und Kategorien mit Logos, Beschreibungen, Tracks und Abspieladressen
 * **Web-App** (`/`): alle Sender mit Player im Browser, Medientasten, Sperrbildschirm, Songtitel aus dem Stream, Deutsch und Englisch, live unter [1radioe.net](https://1radioe.net)
 * **Verwaltung** (`admin/`): Sender anlegen und testen (automatische Formaterkennung), Logos zuschneiden, Reihenfolge per Drag & Drop, Vorschau wie in Sonos, Texte, Diagnose-Log
-* **MP3-Playlists:** Upload per Drag & Drop oder FTP, Angaben und Cover aus den MP3-Tags
+* **Track-Playlists:** MP3, FLAC und WAV, Upload per Drag & Drop oder FTP, Angaben und Cover aus den Tags
 * **Weitere Medien in der Web-App:** SoundCloud-Tracks, Deezer-Playlists (als Link) und YouTube-Playlists
 * **Profile:** zwei Listen, Profil 1 öffentlich, Profil 2 nur für eine eigene App
 * **Hörstatus:** zeigt in der Web-App, welcher Sender gerade gehört wird, ohne Gerät, Ort oder Quelle
@@ -42,7 +42,7 @@ CHANGELOG.md          Änderungen je Version
 
 Der Ordner `1radioe-private` liegt neben `www/`, außerhalb des Web-Verzeichnisses, und ist von Git ausgeschlossen. Darin stehen `config.php`, Webhook-Secret, Deploy-Log, FTP-Eingang `inbox/` und Upload-Puffer `tmp/`. Das Ausrollen lässt ihn unberührt. Die App sucht ihn zuerst im Checkout, dann in den Ordnern darüber.
 
-`www/media/` liegt bewusst im Web-Verzeichnis, weil Sonos-Lautsprecher Bilder und MP3s direkt abrufen. Die App legt dort eine `.htaccess` an, die Verzeichnislisten und Skripte sperrt. Andere Orte lassen sich in der Config mit `media_dir` und `media_url` festlegen.
+`www/media/` liegt bewusst im Web-Verzeichnis, weil Sonos-Lautsprecher Bilder und Tracks direkt abrufen. Die App legt dort eine `.htaccess` an, die Verzeichnislisten und Skripte sperrt. Andere Orte lassen sich in der Config mit `media_dir` und `media_url` festlegen.
 
 **Skripte:** Web-App und Verwaltung sind ES-Module ohne Build. `app.js` ist jeweils der Einstieg, die Teile liegen in `app/` daneben. `core.js` hält, was alle brauchen, und importiert nichts. Jeder Teil deklariert beim Laden nur und hängt seine Listener in `init()` an, der Einstieg ruft die `init()` in fester Reihenfolge auf. Geladen wird der Einstieg als `assets/v<Version>/app.js`, `www/.htaccess` bildet `assets/v…/` auf `assets/` ab. So tragen alle Module die Version im Pfad und Browser dürfen sie ein Jahr behalten. Der Server hält nur die aktuellen Dateien: Eine Seite, die genau während eines Deploys lädt, könnte alte und neue Teile mischen; die Seite selbst wird nie zwischengespeichert, das Risiko ist bewusst in Kauf genommen. `modulepreload` deckt alle Teile ab, ein neuer Teil in `app/` ist ohne weitere Änderung dabei.
 
@@ -95,14 +95,15 @@ Im Sonos-Entwicklerportal eine Integration anlegen. Die Systemseite der Verwaltu
 * **In Sonos** ist die Kategorie ein Ordner. Leere Kategorien zeigt Sonos nicht, Favoriten und Wecker bleiben beim Einsortieren erhalten.
 * **Löschen:** Die Einträge stehen danach wieder direkt in der Liste.
 
-### MP3-Playlists
+### Track-Playlists
 
 * **Anlegen:** mit Name, Beschreibung und Cover, sortieren und deaktivieren wie Sender.
-* **MP3s hinzufügen:** hochladen oder per Drag & Drop ablegen. Uploads laufen in 2-MB-Teilen, die Upload-Grenze des Hosters spielt keine Rolle (höchstens 300 MB je Datei). Titel, Interpret, Album, Cover und Dauer kommen aus den MP3-Tags (ID3v1 und v2).
+* **Tracks hinzufügen:** MP3, FLAC oder WAV hochladen oder per Drag & Drop ablegen. Uploads laufen in 2-MB-Teilen, die Upload-Grenze des Hosters spielt keine Rolle (höchstens 300 MB je Datei). Titel, Interpret, Album, Cover und Dauer kommen aus den Tags: ID3v1 und v2 bei MP3, Vorbis-Kommentare und eingebettetes Bild bei FLAC, INFO-Liste oder ID3-Block bei WAV. WAV nur als unkomprimiertes PCM.
+* **Grenzen von Sonos:** höchstens 48 kHz, FLAC mit bis zu 24 Bit, WAV mit 16 Bit, Mono oder Stereo. Dateien darüber kommen trotzdem in die Bibliothek und in die App, die Verwaltung markiert sie mit „Spielt nicht auf Sonos“, und Sonos lässt sie aus.
 * **Per FTP:** Dateien in `1radioe-private/inbox/` legen und unter „Tracks“ importieren. Dateien, die in den letzten 15 Sekunden geändert wurden, überspringt der Import.
 * **Bibliothek:** Jeder Track liegt einmal auf dem Server und kann in mehreren Playlists stehen. Doppelte Dateien erkennt die App am Inhalt.
-* **In Sonos** öffnet eine Playlist die Trackliste, „Abspielen“ legt alle Tracks in die Warteschlange. Leere Playlists und Tracks ohne Datei zeigt Sonos nicht.
-* Die MP3s laden die Lautsprecher direkt vom Server. Sie liegen unter zufälligen Namen ohne Verzeichnisliste, sind aber für jeden abrufbar, der einen Link kennt.
+* **In Sonos** öffnet eine Playlist die Trackliste, „Abspielen“ legt alle Tracks in die Warteschlange. Leere Playlists, Tracks ohne Datei und Tracks über den Grenzen von Sonos zeigt Sonos nicht.
+* Die Tracks laden die Lautsprecher direkt vom Server. Sie liegen unter zufälligen Namen ohne Verzeichnisliste, sind aber für jeden abrufbar, der einen Link kennt.
 
 ### SoundCloud, Deezer und YouTube
 
@@ -115,7 +116,7 @@ Diese Einträge gibt es nur in der Web-App. Sonos, `streams.m3u`, `streams.xspf`
 
 ### Profile
 
-Zwei Listen aus demselben Bestand. Jeder Sender und jede MP3-Playlist hat in der Verwaltung zwei Häkchen, „Sichtbar für Profil 1 / Profil 2“, beide sind möglich.
+Zwei Listen aus demselben Bestand. Jeder Sender und jede Track-Playlist hat in der Verwaltung zwei Häkchen, „Sichtbar für Profil 1 / Profil 2“, beide sind möglich.
 
 * **Profil 1** ist die öffentliche Liste: Web-App, Sonos, `streams.m3u`, `streams.xspf` und `stations.json` ohne Profil.
 * **Profil 2** gibt es nur für eine eigene App: `stations.json` und `/api/playlists` mit `?profile=<name>`.
@@ -131,7 +132,7 @@ Zwei Listen aus demselben Bestand. Jeder Sender und jede MP3-Playlist hat in der
 
 ## Web-App
 
-[1radioe.net](https://1radioe.net) zeigt alle aktiven Sender von Profil 1, dazu SoundCloud, Deezer und YouTube, keine MP3-Playlists.
+[1radioe.net](https://1radioe.net) zeigt alle aktiven Sender von Profil 1, dazu SoundCloud, Deezer und YouTube, keine Track-Playlists.
 
 * **Sprachen:** Englisch unter `/`, Deutsch unter `/de/`. Ist Deutsch die erste Sprache des Browsers, leitet `/` auf `/de/` um; wer im Menü Englisch wählt, bleibt dort, ohne Cookie.
 * **Desktop:** Player in der Mitte, darunter die Sender als Skala mit Nadel. Kategorien öffnen eine eigene Skala.
@@ -151,14 +152,14 @@ Zwei Listen aus demselben Bestand. Jeder Sender und jede MP3-Playlist hat in der
 
 ## Schnittstellen
 
-Alle aktiven Sender von Profil 1 in der Reihenfolge der Verwaltung, nie MP3-Playlists, Tracks, SoundCloud, Deezer oder YouTube.
+Alle aktiven Sender von Profil 1 in der Reihenfolge der Verwaltung, nie Track-Playlists, Tracks, SoundCloud, Deezer oder YouTube.
 
 | Adresse | Inhalt |
 |---|---|
 | `/streams.m3u` | M3U für VLC und andere Player |
 | `/streams.xspf` | XSPF 1.0 mit Name, Stream-Adresse und Logo, zum Import in Eter (Mac, iPad) |
 | `/api/stations.json` | Sender und Kategorien für eine eigene App, `?profile=` für Profil 2 |
-| `/api/playlists` | MP3-Playlists mit Tracks, nur mit dem Schlüssel des Profils |
+| `/api/playlists` | Track-Playlists mit Tracks, nur mit dem Schlüssel des Profils |
 | `/api/status` | laufende Sender und der zuletzt gehörte |
 | `/api/nowplaying?id=<id>` | aktueller Song eines Senders |
 | `/api/listen` | Meldungen für den Hörstatus (Browser mit Hör-Cookie, Home Assistant, App mit Schlüssel) |
@@ -281,7 +282,7 @@ Läuft laut Hörstatus ein Sender nach einer Wartezeit noch, geht ein Beitrag an
 * Logos und Cover werden mit GD neu kodiert, `www/media/` führt keine Skripte aus und zeigt keine Verzeichnisliste
 * Programmcode, Git-Verzeichnis und Config liegen außerhalb des Web-Verzeichnisses
 * Deploy nur mit gültiger Webhook-Signatur (HMAC-SHA256)
-* MP3s werden vor dem Import geprüft, getarnte Dateien abgelehnt
+* Tracks werden vor dem Import geprüft (MP3-Frames, FLAC- und WAV-Kopf), getarnte Dateien abgelehnt
 * Stream-Test, Logo-Download und Posting erreichen keine internen Netze
 * Schlüssel für Hörstatus und App nur als SHA-256 gespeichert
 * SMAPI-Antworten gegen das offizielle Sonos-Schema geprüft, XML mit DTD wird abgelehnt

@@ -48,7 +48,7 @@ function playlists_playable(): array
 /**
  * May this key read the playlists of $profile? 200, 401 (no key, unknown or revoked one)
  * or 403 (a key of the other profile). Every profile needs its own key: the list names
- * the direct addresses of the MP3 files.
+ * the direct addresses of the track files.
  */
 function playlists_access(string $profile, string $key): int
 {
@@ -77,7 +77,7 @@ function json_picture(?string $file): ?array
 }
 
 /**
- * The MP3 playlists of a profile for the app (GET /api/playlists): in the same counting
+ * The playlists of a profile for the app (GET /api/playlists): in the same counting
  * of positions as the stations of stations.json (top level and inside categories), with
  * their tracks. Field names in API.md.
  */
@@ -101,6 +101,7 @@ function playlists_api(string $profile): array
                 'artist'   => $t['artist'] !== '' ? $t['artist'] : null,
                 'album'    => $t['album'] !== '' ? $t['album'] : null,
                 'duration' => (int) $t['duration'],
+                'format'   => (string) $t['format'],   // mp3, flac or wav
                 'url'      => media_url(1) . '/tracks/' . rawurlencode($t['file']),
                 'cover'    => json_picture(track_cover_file($t, $p)),
             ], $tracks[(int) $p['id']] ?? []),
