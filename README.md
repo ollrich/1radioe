@@ -65,7 +65,7 @@ php -S 127.0.0.1:8080 -t www app/dev-router.php
 
 **Prüfungen:** Vor jedem Merge nach `main` prüft GitHub Actions die Syntax aller PHP- und JavaScript-Dateien und lässt die Tests laufen (`.github/workflows/lint.yml`). Lokal geht das mit `php -l`, `node --check` und `php tests/run.php`. Module (Dateien mit `import`/`export`) prüft `node --check` nur als `.mjs`, die CI kopiert sie dafür.
 
-**Tests** (`tests/`): einfaches PHP ohne Framework, je Datei `*.test.php` eine Gruppe: Kategorie-Bilder je Liste, Adressfilter, Profile und Schlüssel, Senderzuordnung und täglicher Stream-Test, Uploads in Teilen, XSPF, YouTube-Abgleich mit nachgebauter API. Die Tests brauchen eine eigene MariaDB-Datenbank, deren Name `test` enthält, denn sie leeren sie zuerst. Zugang über `R1_TEST_DB_HOST`, `R1_TEST_DB_PORT`, `R1_TEST_DB_NAME`, `R1_TEST_DB_USER` und `R1_TEST_DB_PASS` (ohne Angabe `127.0.0.1`, `r1_test`, Benutzer und Passwort `r1`, wie in der CI). Konfiguration und Medienordner liegen in einem temporären Ordner, kein Netz, keine Schlüssel. Der Player im Browser hat keine automatischen Tests und wird von Hand geprüft.
+**Tests** (`tests/`): einfaches PHP ohne Framework, je Datei `*.test.php` eine Gruppe: Kategorie-Bilder je Liste, Adressfilter, Profile und Schlüssel, Senderzuordnung und täglicher Stream-Test, Track-Formate mit selbst gebauten MP3-, FLAC-, WAV- und M4A-Dateien, Löschen von Beiträgen mit nachgebauten Netzwerken, Uploads in Teilen, XSPF, YouTube-Abgleich mit nachgebauter API. Die Tests brauchen eine eigene MariaDB-Datenbank, deren Name `test` enthält, denn sie leeren sie zuerst. Zugang über `R1_TEST_DB_HOST`, `R1_TEST_DB_PORT`, `R1_TEST_DB_NAME`, `R1_TEST_DB_USER` und `R1_TEST_DB_PASS` (ohne Angabe `127.0.0.1`, `r1_test`, Benutzer und Passwort `r1`, wie in der CI). Konfiguration und Medienordner liegen in einem temporären Ordner, kein Netz, keine Schlüssel. Der Player im Browser hat keine automatischen Tests und wird von Hand geprüft.
 
 ## Sonos einrichten
 
@@ -99,10 +99,11 @@ Im Sonos-Entwicklerportal eine Integration anlegen. Die Systemseite der Verwaltu
 
 * **Anlegen:** mit Name, Beschreibung und Cover, sortieren und deaktivieren wie Sender.
 * **Tracks hinzufügen:** MP3, FLAC, WAV oder M4A hochladen oder per Drag & Drop ablegen. Uploads laufen in 2-MB-Teilen, die Upload-Grenze des Hosters spielt keine Rolle (höchstens 300 MB je Datei). Titel, Interpret, Album, Cover und Dauer kommen aus den Tags: ID3v1 und v2 bei MP3, Vorbis-Kommentare und eingebettetes Bild bei FLAC, INFO-Liste oder ID3-Block bei WAV, iTunes-Tags bei M4A. WAV nur als unkomprimiertes PCM, M4A nur mit AAC oder ALAC, ohne Video und ohne Kopierschutz.
-* **Grenzen von Sonos:** höchstens 48 kHz, FLAC und ALAC mit bis zu 24 Bit, WAV mit 16 Bit, Mono oder Stereo. Dateien darüber kommen trotzdem in die Bibliothek und in die App, die Verwaltung markiert sie mit „Spielt nicht auf Sonos“, und Sonos lässt sie aus.
+* **Grenzen von Sonos:** höchstens 48 kHz, FLAC und ALAC mit bis zu 24 Bit, WAV mit 16 Bit, Mono oder Stereo. Dateien darüber kommen trotzdem in die Bibliothek und in die App, die Verwaltung markiert sie mit „Spielt nicht auf Sonos“ und dem Grund, und Sonos lässt sie aus. Die Track-Angaben nennen Format, Bit und Abtastrate, bei M4A den Codec (AAC oder ALAC).
+* **Formate über den Sonos-Dienst:** Sonos bekommt je Track den passenden MIME-Typ. Die Sonos-Doku für Musikdienste nennt MP3, AAC und FLAC; WAV und ALAC stehen dort nicht und sind über den Dienst ungetestet.
 * **Per FTP:** Dateien in `1radioe-private/inbox/` legen und unter „Tracks“ importieren. Dateien, die in den letzten 15 Sekunden geändert wurden, überspringt der Import.
 * **Bibliothek:** Jeder Track liegt einmal auf dem Server und kann in mehreren Playlists stehen. Doppelte Dateien erkennt die App am Inhalt.
-* **In Sonos** öffnet eine Playlist die Trackliste, „Abspielen“ legt alle Tracks in die Warteschlange. Leere Playlists, Tracks ohne Datei und Tracks über den Grenzen von Sonos zeigt Sonos nicht.
+* **In Sonos** öffnet eine Playlist die Trackliste, „Abspielen“ legt alle Tracks in die Warteschlange. Leere Playlists, Tracks ohne Datei und Tracks über den Grenzen von Sonos zeigt Sonos nicht, eine Playlist nur aus solchen Tracks fehlt ganz.
 * Die Tracks laden die Lautsprecher direkt vom Server. Sie liegen unter zufälligen Namen ohne Verzeichnisliste, sind aber für jeden abrufbar, der einen Link kennt.
 
 ### SoundCloud, Deezer und YouTube
@@ -148,11 +149,12 @@ Zwei Listen aus demselben Bestand. Jeder Sender und jede Track-Playlist hat in d
 * **Menü:** Über, Impressum, Datenverarbeitung und Sprache. Ohne Senderliste (Datenbank nicht erreichbar oder kein Sender aktiv) bleibt es nutzbar, die Links stehen dann zusätzlich unten.
 * **Ohne JavaScript** eine Liste mit Links zu den Streams, die Texte als Abschnitte.
 * **Gespeichert** wird im Browser nur die Lautstärke. Keine Cookies für Besucher, kein Tracking, keine externen Ressourcen außer SoundCloud und YouTube nach dem Klick.
-* **Senderseiten:** `/s/<id>` leitet auf die Web-App mit dem Sender im Player und hat eine eigene Link-Karte (Name, Beschreibung, Logo). Bei einer Deezer-Playlist öffnet die Seite den Hinweis mit dem Weg zu Deezer.
+* **Senderseiten:** `/s/<id>` leitet auf die Web-App mit dem Sender im Player und hat eine eigene Link-Karte (Name, Beschreibung, Logo). Bei einer Deezer-Playlist zeigt die Seite deren Kategorie und öffnet den Hinweis mit dem Weg zu Deezer, im Player bleibt der erste Sender.
+* **`canonical`:** Jede Senderseite nennt sich selbst, die Sprachvarianten zeigen auf dieselbe Seite in der anderen Sprache. Die Startseite bleibt so frei von den Link-Karten einzelner Sender, denn Mastodon speichert eine Karte unter der `canonical`-Adresse.
 
 ## Schnittstellen
 
-Alle aktiven Sender von Profil 1 in der Reihenfolge der Verwaltung, nie Track-Playlists, Tracks, SoundCloud, Deezer oder YouTube.
+Die Senderlisten (`streams.m3u`, `streams.xspf`, `stations.json`) enthalten die aktiven Sender von Profil 1 in der Reihenfolge der Verwaltung, nie Track-Playlists, SoundCloud, Deezer oder YouTube. Track-Playlists gibt es nur über `/api/playlists`.
 
 | Adresse | Inhalt |
 |---|---|
@@ -269,7 +271,7 @@ Läuft laut Hörstatus ein Sender nach einer Wartezeit noch, geht ein Beitrag an
 * **Link:** `{link}` zeigt auf die Senderseite `/s/<id>` (bzw. `/de/s/<id>`) mit eigener Link-Karte.
 * **Bluesky:** Handle, App-Passwort und PDS, Links und Hashtags als Facets, Link-Karte mit Senderlogo. **Mastodon:** Instanz und Access-Token mit `write:statuses`, ein `Idempotency-Key` verhindert doppelte Beiträge.
 * **Geheimnisse** liegen verschlüsselt in der Datenbank (libsodium), der Schlüssel als `secret_key` in `config.php`.
-* **Löschen:** Auf Wunsch verschwinden automatische Beiträge nach einigen Tagen wieder (Einstellung „Löschen nach“, 0 behält sie), auch ältere aus dem Protokoll, auf beiden Netzwerken. Testbeiträge bleiben. Höchstens 10 je Viertelstunde, angestoßen von Aufrufen der Web-App und Hörstatus-Meldungen, ohne Cron. Von Hand gelöschte zählen als gelöscht, Beiträge eines anderen Kontos bleiben unberührt. Das Protokoll zeigt, wann gelöscht wurde.
+* **Löschen:** Auf Wunsch verschwinden automatische Beiträge nach einigen Tagen wieder (Einstellung „Löschen nach“, 1 bis 30 Tage, 0 behält sie), auch ältere aus dem Protokoll, auf beiden Netzwerken. Testbeiträge bleiben. Höchstens 10 je Viertelstunde, angestoßen von Aufrufen der Web-App, von `/api/status` und von Hörstatus-Meldungen, ohne Cron. Von Hand gelöschte zählen als gelöscht, Beiträge eines anderen Kontos bleiben unberührt und gelten als „nicht löschbar“. Fehler des Kontos (Anmeldung, Token, Verbindung) warten auf den nächsten Lauf, andere zählen, nach 5 Versuchen bleibt der Beitrag stehen. Das Protokoll zeigt je Netzwerk, wann gelöscht wurde, und den letzten Fehler.
 * **Testen:** „Verbindung prüfen“ meldet sich an, ohne zu posten. „Testbeitrag senden“ postet wirklich.
 
 ## Sicherheit
