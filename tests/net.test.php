@@ -39,12 +39,18 @@ foreach ([[[], false], [['HTTPS' => 'on'], true], [['HTTPS' => 'off'], false], [
 $_SERVER = $keep;
 
 // internal addresses are refused on the server (allow_private_urls is off in the tests)
-foreach (['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.0.1', '169.254.169.254', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.0.1', '100.64.0.1', '100.127.255.254'] as $ip) {
-    check("internal address refused: $ip", net_resolve($ip)[0] ?? '', '!');
+foreach (['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.0.1', '169.254.169.254', '0.0.0.0', '100.64.0.0', '100.64.0.1', '100.127.255.255',
+    '192.0.0.1', '198.18.0.1', '198.19.255.255', '224.0.0.1', '239.255.255.250', '240.0.0.1', '255.255.255.255',
+    '::', '::1', '[::1]', 'fd00::1', 'fe80::1', 'fec0::1', 'ff02::1', '::ffff:192.168.0.1', '::ffff:c0a8:1', '0:0:0:0:0:ffff:7f00:1',
+    '::127.0.0.1', '::7f00:1', '64:ff9b::10.0.0.1', '64:ff9b::7f00:1', '64:ff9b:1::1', '2002:7f00:1::', '2001::1', '2001:db8::1'] as $ip) {
+    check("internal address refused: $ip", net_resolve($ip), '!Interne Adressen sind nicht erlaubt.');
 }
-foreach (['8.8.8.8', '100.63.255.255', '100.128.0.1', '2001:4860:4860::8888'] as $ip) {
+foreach (['8.8.8.8', '100.63.255.255', '100.128.0.1', '172.15.255.255', '172.32.0.1', '192.0.1.1', '198.17.255.255', '198.20.0.1', '223.255.255.255',
+    '2001:4860:4860::8888', '2a00:1450:4001:80b::200e', '::ffff:8.8.8.8'] as $ip) {
     check("public address allowed: $ip", net_resolve($ip), $ip);
 }
-check('shared range start', net_shared_range('100.64.0.0'), true);
-check('shared range end', net_shared_range('100.127.255.255'), true);
-check('shared range outside', [net_shared_range('100.63.255.255'), net_shared_range('100.128.0.0'), net_shared_range('::1')], [false, false, false]);
+// a host PHP and cURL could read differently never gets as far as a connection
+foreach (['good.example%2eevil.example', '%31%32%37.0.0.1', '::1%25lo0', 'ⓔvil.example', 'müller.example', 'a b.example', "good.example\n", ''] as $host) {
+    check('host refused: ' . json_encode($host), str_starts_with(net_resolve($host), '!Ungültiger Hostname'), true);
+}
+check('a plain host is looked up', net_resolve('does-not-exist_1.invalid'), '!Host nicht gefunden: does-not-exist_1.invalid');

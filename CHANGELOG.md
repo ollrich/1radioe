@@ -1,5 +1,18 @@
 # Änderungen
 
+## 1.36.0 (24. Dezember 2026)
+
+Sicherheitsprüfung:
+
+* Sonos: `getMediaURI`, `getMediaMetadata` und `getExtendedMetadata` antworten nur noch für Tracks, die eine Playlist in Sonos zeigt. Vorher bekam jeder, der Track-Nummern durchzählte, Titel und Dateiadresse aller Tracks, auch aus Playlists von Profil 2, aus inaktiven oder aus keiner. Eine Playlist in einer inaktiven Kategorie ist jetzt auch über ihre ID nicht mehr abrufbar. Ein Track, der aus der Playlist entfernt wurde, spielt damit auch aus einer alten Sonos-Warteschlange nicht mehr
+* Anmeldung: Jeder Versuch zählt vor der Passwortprüfung, unter einer Sperre der Datenbank. Vorher kamen viele gleichzeitige Versuche an der Grenze von 5 vorbei. IPv6 zählt pro /64-Netz, ein Code gilt auch bei gleichzeitigen Anmeldungen genau einmal
+* Anmeldung: Ein Gerät bekommt nach der ersten erfolgreichen Anmeldung das signierte Cookie `r1device` (1 Jahr, nur für die Verwaltung) und einen eigenen Zähler. Fehlversuche von Fremden sperren es nicht mehr aus. Ein neues Passwort oder TOTP-Geheimnis macht alle diese Cookies ungültig
+* Tracks: Dateien mit unmöglichen Angaben im Kopf (etwa WAV mit 300 Kanälen) bekommen eine klare Meldung statt eines Datenbankfehlers
+* Stream-Test, Logo-Abruf, Posting: Der Schutz vor internen Adressen vergleicht binär und kennt auch NAT64, 6to4, Teredo, IPv4 in IPv6-Schreibweise, Multicast und Testnetze. Hostnamen mit Prozent- oder Sonderzeichen werden abgelehnt, Umlaut-Domains bitte als `xn--…` eintragen
+* Verwaltung: Ein Formular mit `csrf` als Liste führt zu „Sitzung abgelaufen“ statt zu einem Fehler 500
+* hls.js 1.7.5, SortableJS 1.15.7. Keine Datenbank-Änderung
+* Tests: neue Gruppe `auth`, auch mit 20 Anmeldungen zur selben Zeit in eigenen Prozessen. 413 Prüfungen
+
 ## 1.35.0 (3. Dezember 2026)
 
 * Tracks: Die Bibliothek nimmt auch M4A, mit AAC (auch HE-AAC) oder ALAC, per Upload in der Verwaltung und über den FTP-Eingang. Dauer, Abtastrate, Bit und Kanäle kommen aus der Tonspur des MP4-Containers (bei HE-AAC die Rate nach SBR, bei ALAC aus dessen Konfiguration, auch über 65 kHz), Titel, Interpret (sonst Album-Interpret), Album und Cover aus den iTunes-Tags. Das Inhaltsverzeichnis darf vor oder nach dem Ton stehen. Abgelehnt werden Videos, kopiergeschützte Dateien und andere Codecs (etwa MP3 im MP4-Container)

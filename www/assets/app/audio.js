@@ -22,7 +22,7 @@ let lastProgress = 0;
    and its pieces from the station and hands them to <audio>. Every other stream and
    every other browser plays straight from <audio> as before. */
 // next to the entry app.js (its versioned folder), the same address on / and /de/
-const HLS_LIB = new URL('vendor/hls.light.min.js?v=1.7.4', SCRIPT_SRC).href;
+const HLS_LIB = new URL('vendor/hls.light.min.js?v=1.7.5', SCRIPT_SRC).href;
 let hls = null;
 let hlsLoading = null;
 let hlsRun = 0;   // a newer connect or a stop cancels a start that is still loading

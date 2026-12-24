@@ -8,12 +8,66 @@
  */
 declare(strict_types=1);
 
+/** Networks that are not the public internet, in addition to what net_public() says about IPv6. */
+const NET_INTERNAL = [
+    '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
+    '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15',
+    '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4',   // the last two: multicast, reserved
+    '2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20',              // Teredo and the like, examples, 6to4
+];
+
+/** True if an IP address is inside a network such as "10.0.0.0/8" (both IPv4 or both IPv6). */
+function net_in(string $ip, string $network): bool
+{
+    [$net, $bits] = explode('/', $network);
+    $a = (string) @inet_pton($ip);
+    $b = (string) inet_pton($net);
+    if (strlen($a) !== strlen($b)) {
+        return false;
+    }
+    $bytes = intdiv((int) $bits, 8);
+    $rest  = (int) $bits % 8;
+    if (substr($a, 0, $bytes) !== substr($b, 0, $bytes)) {
+        return false;
+    }
+    return $rest === 0 || (ord($a[$bytes]) >> (8 - $rest)) === (ord($b[$bytes]) >> (8 - $rest));
+}
+
+/**
+ * True for an address on the public internet. Compared in binary, so no notation gets
+ * around it. IPv6: only 2000::/3 is given out, everything else (local, multicast, NAT64,
+ * IPv4 written as IPv6) is refused; ::ffff:a.b.c.d counts as the IPv4 address in it.
+ */
+function net_public(string $ip): bool
+{
+    $bin = @inet_pton($ip);
+    if ($bin === false) {
+        return false;
+    }
+    if (strlen($bin) === 16) {
+        if (str_starts_with($bin, str_repeat("\0", 10) . "\xFF\xFF")) {
+            $ip = (string) inet_ntop(substr($bin, 12));
+        } elseif (!net_in($ip, '2000::/3')) {
+            return false;
+        }
+    }
+    foreach (NET_INTERNAL as $network) {
+        if (net_in($ip, $network)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /** Returns the IP to connect to, or an error message string prefixed with "!". */
 function net_resolve(string $host): string
 {
     $host = trim($host, '[]');
     if (filter_var($host, FILTER_VALIDATE_IP)) {
         $ips = [$host];
+    } elseif (!preg_match('~^[a-z0-9._-]{1,253}$~iD', $host)) {
+        // cURL decodes "%31" and umlauts, the lookup here does not: both must see the same host
+        return '!Ungültiger Hostname (Umlaute bitte als xn--…): ' . $host;
     } else {
         $ips = @gethostbynamel($host) ?: [];
         if (!$ips) {
@@ -27,21 +81,12 @@ function net_resolve(string $host): string
     }
     if (!cfg('allow_private_urls', false)) {
         foreach ($ips as $ip) {
-            // an IPv4 address inside IPv6 (::ffff:10.0.0.1) is checked as IPv4
-            $plain = preg_match('~^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$~i', $ip, $m) ? $m[1] : $ip;
-            if (!filter_var($plain, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) || net_shared_range($plain)) {
+            if (!net_public($ip)) {
                 return '!Interne Adressen sind nicht erlaubt.';
             }
         }
     }
     return $ips[0];
-}
-
-/** True for 100.64.0.0/10, the shared address space of carrier-grade NAT, internal like the private ranges. */
-function net_shared_range(string $ip): bool
-{
-    $long = ip2long($ip);
-    return $long !== false && ($long & 0xFFC00000) === (ip2long('100.64.0.0') & 0xFFC00000);
 }
 
 /**

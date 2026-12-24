@@ -277,14 +277,16 @@ Läuft laut Hörstatus ein Sender nach einer Wartezeit noch, geht ein Beitrag an
 ## Sicherheit
 
 * Passwort nur als Hash in der Config, zweiter Faktor per TOTP mit Schutz gegen wiederverwendete Codes
-* Sperre nach 5 Fehlversuchen pro IP für 15 Minuten, zusätzlich eine globale Bremse
+* Sperre nach 5 Fehlversuchen pro IP (bei IPv6 pro /64-Netz) für 15 Minuten, zusätzlich eine Bremse über alle Adressen. Gezählt wird vor der Passwortprüfung, auch gleichzeitige Versuche kommen nicht vorbei
+* Ein Gerät, das schon einmal angemeldet war, zählt für sich (signiertes Cookie `r1device`, nur für die Verwaltung). So sperren Fehlversuche von Fremden es nicht aus. Passwort und Code braucht es weiterhin
 * Sitzungen nur über HTTPS, `SameSite=Strict`, Ablauf nach 2 Stunden Inaktivität
 * CSRF-Schutz für alle Änderungen, strenge Content Security Policy ohne Inline-Skripte
 * Texte aus der Verwaltung gehen durch eine Positivliste weniger Tags
 * Logos und Cover werden mit GD neu kodiert, `www/media/` führt keine Skripte aus und zeigt keine Verzeichnisliste
 * Programmcode, Git-Verzeichnis und Config liegen außerhalb des Web-Verzeichnisses
 * Deploy nur mit gültiger Webhook-Signatur (HMAC-SHA256)
-* Tracks werden vor dem Import geprüft (MP3-Frames, FLAC- und WAV-Kopf, MP4-Container), getarnte Dateien abgelehnt
+* Tracks werden vor dem Import geprüft (MP3-Frames, FLAC- und WAV-Kopf, MP4-Container), getarnte Dateien und unmögliche Angaben abgelehnt
+* Der Sonos-Dienst antwortet ohne Anmeldung, deshalb kennt er nur Tracks, die in einer Playlist in Sonos stehen
 * Stream-Test, Logo-Download und Posting erreichen keine internen Netze
 * Schlüssel für Hörstatus und App nur als SHA-256 gespeichert
 * SMAPI-Antworten gegen das offizielle Sonos-Schema geprüft, XML mit DTD wird abgelehnt
@@ -295,8 +297,8 @@ PHP 8.1 oder neuer mit `pdo_mysql`, `curl`, `gd`, `dom`, `mbstring` und `sodium`
 
 ## Mitgelieferte Bibliotheken
 
-* [SortableJS](https://github.com/SortableJS/Sortable) 1.15.6, [Cropper.js](https://github.com/fengyuanchen/cropperjs) 1.6.2 und [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4, MIT-Lizenz
-* [hls.js](https://github.com/video-dev/hls.js) 1.7.4 (`hls.light.min.js`), Apache-2.0-Lizenz, nur für HLS in Firefox
+* [SortableJS](https://github.com/SortableJS/Sortable) 1.15.7, [Cropper.js](https://github.com/fengyuanchen/cropperjs) 1.6.2 und [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 1.4.4, MIT-Lizenz
+* [hls.js](https://github.com/video-dev/hls.js) 1.7.5 (`hls.light.min.js`), Apache-2.0-Lizenz, nur für HLS in Firefox
 * Schrift [Mona Sans](https://github.com/github/mona-sans) 2.0.27, SIL Open Font License 1.1. Die Web-App lädt sie zugeschnitten als „R1 Sans“ (lateinisch, 141 statt 301 KB), weil „Mona Sans“ ein reservierter Name der OFL ist. Wortmarke und Icons sind daraus als Vektorpfade gebaut.
 
 Alle Bibliotheken liegen lokal, nichts wird von fremden Servern geladen.

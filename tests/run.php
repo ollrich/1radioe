@@ -54,6 +54,7 @@ file_put_contents($private . '/config.php', '<?php return ' . var_export([
     'media_url'  => 'https://radio.test/media',
     'timezone'   => 'Europe/Berlin',
     'secret_key' => base64_encode(random_bytes(32)),
+    'admin'      => ['user' => 'test', 'password_hash' => password_hash('test-password', PASSWORD_BCRYPT, ['cost' => 10]), 'totp_secret' => 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'],
 ], true) . ';');
 putenv('R1_CONFIG=' . $private . '/config.php');
 
