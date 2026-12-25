@@ -1,6 +1,6 @@
-hls.js 1.7.4, file dist/hls.light.min.js from the npm package hls.js
+hls.js 1.7.5, file dist/hls.light.min.js from the npm package hls.js
 https://github.com/video-dev/hls.js
-npm integrity sha512-3GlxGdPvT2YHvQYOt+yOzT/DEior/qJVNIylHA77kgeoBTdQQqi70GwefNEUmHQeNGyjC8U62+bruqW/Tpm+tg==
+npm integrity sha512-QeE7+eC4fQ5LoeUbfg86tf6M5Nr9LMPMtRCRN42SsKM7AAKGjNULFFlWfKlNZDtBbFBmwQ8VM/pKIcx7TvNE5g==
 
 Copyright (c) 2017 Dailymotion (http://www.dailymotion.com)
 

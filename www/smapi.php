@@ -91,17 +91,24 @@ function station(string $smapiId, ?string $kind = null): array
         || ($s['kind'] !== 'category' && !profile_visible($s, 'olli'))) {
         fault('Client.ItemNotFound', 'Unknown id');
     }
+    // an inactive category hides its playlists, also from someone who knows the id
+    if ($s['kind'] === 'playlist' && $s['category_id'] !== null && empty(station_find((int) $s['category_id'])['active'])) {
+        fault('Client.ItemNotFound', 'Unknown id');
+    }
     return $s;
 }
 
-/** Track by SMAPI id "track:<number>", otherwise "item not found". */
+/**
+ * Track by SMAPI id "track:<number>" as [track, playlist], otherwise "item not found".
+ * Only tracks a list in Sonos has (sonos_track): anyone can ask here.
+ */
 function track(string $smapiId): array
 {
-    $t = preg_match('~^track:(\d+)$~', $smapiId, $m) ? track_find((int) $m[1]) : null;
-    if ($t === null) {
+    $hit = preg_match('~^track:(\d{1,9})$~D', $smapiId, $m) ? sonos_track((int) $m[1]) : null;
+    if ($hit === null) {
         fault('Client.ItemNotFound', 'Unknown id');
     }
-    return $t;
+    return $hit;
 }
 
 function is_track_id(string $id): bool
@@ -168,7 +175,7 @@ function collection_xml(array $p, int $total, array $inside = []): string
 }
 
 /** Track metadata in the order required by the SMAPI schema. */
-function track_inner(array $t, ?array $playlist = null): string
+function track_inner(array $t, array $playlist): string
 {
     $cover = logo_url(track_cover_file($t, $playlist));
     return '<id>track:' . (int) $t['id'] . '</id>'
@@ -278,17 +285,17 @@ try {
                 respond('getMetadata', list_result($items, $index, $count, static fn($i) => item_xml($i, $stats, null, $rows)));
             }
             $playlist = station($id, 'playlist');
-            $tracks   = array_filter(playlist_tracks((int) $playlist['id']), static fn($t) => track_file_exists($t) && track_sonos_ok($t));
-            respond('getMetadata', list_result(array_values($tracks), $index, $count, static fn($t) => item_xml($t, [], $playlist)));
+            respond('getMetadata', list_result(sonos_tracks((int) $playlist['id']), $index, $count, static fn($t) => item_xml($t, [], $playlist)));
 
         case 'getMediaMetadata':
             $id = $param('id');
-            respond('getMediaMetadata', is_track_id($id) ? track_inner(track($id)) : media_inner(station($id, 'stream')));
+            respond('getMediaMetadata', is_track_id($id) ? track_inner(...track($id)) : media_inner(station($id, 'stream')));
 
         case 'getExtendedMetadata':
             $id = $param('id');
             if (is_track_id($id)) {
-                respond('getExtendedMetadata', item_xml(track($id)));
+                [$t, $playlist] = track($id);
+                respond('getExtendedMetadata', item_xml($t, [], $playlist));
             }
             $item = station($id);
             respond('getExtendedMetadata', $item['kind'] === 'stream' ? item_xml($item) : item_xml($item, playlist_stats(), null, stations_all(true)));
@@ -298,7 +305,7 @@ try {
         case 'getMediaURI':
             $id = $param('id');
             if (is_track_id($id)) {
-                respond('getMediaURI', esc(track_url(track($id))));
+                respond('getMediaURI', esc(track_url(track($id)[0])));
             }
             $url = station_playback_url(station($id, 'stream'));
             smapi_listen($id, true);

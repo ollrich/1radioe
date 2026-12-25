@@ -105,6 +105,14 @@ check('wav: tags from INFO', [$w['tags']['title'], $w['tags']['artist'], $w['tag
 $x = wav_read($put('x.wav', $wav(48000, 24, 2, 1, 0xFFFE)));
 check('wav extensible with PCM', [$x['format'] ?? null, $x['bits'] ?? null, $x['duration'] ?? null], ['wav', 24, 1]);
 check('wav floating point', wav_read($put('f.wav', $wav(44100, 32, 2, 1, 3))), ['error' => 'WAV-Dateien gehen nur unkomprimiertes PCM']);
+// a header with impossible values: a clear message instead of a database error (1.36)
+$broken = static fn(string $what): string => 'unmögliche Angabe im Dateikopf (' . $what . '), die Datei ist beschädigt';
+$head   = static fn(int $channels, int $bits, int $rate): string => 'RIFF' . pack('V', 4036) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, $channels, $rate, 0, 0, $bits) . 'data' . pack('V', 4000) . str_repeat("\0", 4000);
+foreach ([[300, 16, 44100, 'Kanäle'], [2, 300, 44100, 'Bit'], [2, 16, 4294967295, 'Abtastrate'], [65535, 65535, 4294967295, 'Kanäle']] as [$ch, $bits, $rate, $what]) {
+    check("wav with $ch channels, $bits bit, $rate Hz", track_probe($put('b.wav', $head($ch, $bits, $rate)))['error'] ?? null, $broken($what));
+}
+check('import of a broken header refused', $error(fn() => track_import($put('b.wav', $head(300, 16, 44100)), 'b.wav')), '„b.wav“: ' . $broken('Kanäle') . '.');
+check('wav with 8 channels and 192 kHz passes', track_probe($put('ok.wav', $wav(192000, 32, 8, 0.1)))['channels'] ?? null, 8);
 check('not flac, not wav', [flac_read($put('n.bin', 'hello world')), wav_read("$dir/n.bin")], [null, null]);
 $m = track_probe($put('a.mp3', $mp3(60)));
 $tags = ["\xA9nam" => 'Morgenrot', 'aART' => 'Vier', "\xA9alb" => 'Fenster', 'covr' => $cover];

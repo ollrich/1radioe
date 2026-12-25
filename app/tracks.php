@@ -22,6 +22,19 @@ declare(strict_types=1);
 const TRACK_MAX_BYTES = 300 * 1024 * 1024;
 const TRACK_FORMATS   = ['mp3' => 'audio/mpeg', 'flac' => 'audio/flac', 'wav' => 'audio/wav', 'm4a' => 'audio/mp4'];   // format => MIME type
 
+/**
+ * Highest value a file may claim, beyond that its header is broken: field => [label, limit].
+ * Generous on purpose, what Sonos plays is decided by track_sonos_note(). A week is more
+ * than TRACK_MAX_BYTES holds even at the lowest bitrate.
+ */
+const TRACK_LIMITS = [
+    'channels'    => ['Kanäle', 32],
+    'bits'        => ['Bit', 64],
+    'sample_rate' => ['Abtastrate', 768000],
+    'bitrate'     => ['Bitrate', 4000000],
+    'duration'    => ['Dauer', 7 * 86400],
+];
+
 /* =====================================================================================
  * Reading MP3 files
  * ===================================================================================== */
@@ -715,18 +728,31 @@ function m4a_read(string $path): ?array
 /**
  * Checks a file and reads what the library keeps: format ('mp3', 'flac', 'wav', 'm4a'),
  * duration, bitrate, sample rate, bits (0 for MP3 and AAC), channels and the tags. Null
- * if it is none of the four; ['error' => …] for a WAV or M4A the library does not take.
+ * if it is none of the four; ['error' => …] for a WAV or M4A the library does not take
+ * and for a header with impossible values (TRACK_LIMITS).
  */
 function track_probe(string $path): ?array
 {
+    $info = null;
     foreach (['flac_read', 'wav_read', 'm4a_read'] as $read) {
         $info = $read($path);
         if ($info !== null) {
-            return $info;
+            break;
         }
     }
-    $mp3 = mp3_info($path);
-    return $mp3 === null ? null : ['format' => 'mp3', 'bits' => 0, 'tags' => id3_read($path)] + $mp3;
+    if ($info === null) {
+        $mp3  = mp3_info($path);
+        $info = $mp3 === null ? null : ['format' => 'mp3', 'bits' => 0, 'tags' => id3_read($path)] + $mp3;
+    }
+    if ($info === null || isset($info['error'])) {
+        return $info;
+    }
+    foreach (TRACK_LIMITS as $field => [$label, $max]) {
+        if ($info[$field] < 0 || $info[$field] > $max) {
+            return ['error' => 'unmögliche Angabe im Dateikopf (' . $label . '), die Datei ist beschädigt'];
+        }
+    }
+    return $info;
 }
 
 /** Why Sonos does not play a track, or null if it does. Unknown values (old rows) pass. */
@@ -782,18 +808,10 @@ function track_url(array $t): string
     return media_url() . '/tracks/' . rawurlencode($t['file']);
 }
 
-/** Cover of a track, falling back to the cover of a playlist it belongs to. */
-function track_cover_file(array $t, ?array $playlist = null): ?string
+/** Cover of a track, falling back to the cover of the playlist it is shown in. */
+function track_cover_file(array $t, array $playlist): ?string
 {
-    if ($t['cover']) {
-        return $t['cover'];
-    }
-    if ($playlist !== null) {
-        return $playlist['logo'] ?: null;
-    }
-    $logo = q("SELECT s.logo FROM r1_playlist_tracks p JOIN r1_stations s ON s.id = p.playlist_id
-               WHERE p.track_id = ? AND s.logo IS NOT NULL ORDER BY s.sort LIMIT 1", [$t['id']])->fetchColumn();
-    return $logo ?: null;
+    return ($t['cover'] ?: $playlist['logo']) ?: null;
 }
 
 /** Track data for the admin (JSON). */
@@ -993,6 +1011,32 @@ function playlist_tracks(int $playlistId): array
 {
     return q('SELECT t.*, p.pos FROM r1_playlist_tracks p JOIN r1_tracks t ON t.id = p.track_id
               WHERE p.playlist_id = ? ORDER BY p.pos, t.id', [$playlistId])->fetchAll();
+}
+
+/** The tracks of a playlist Sonos gets: only with a file, only formats Sonos plays. */
+function sonos_tracks(int $playlistId): array
+{
+    return array_values(array_filter(playlist_tracks($playlistId), static fn($t) => track_file_exists($t) && track_sonos_ok($t)));
+}
+
+/**
+ * One track for Sonos: [track, playlist], or null if no list in Sonos has it. The service
+ * answers anyone, and track numbers can be counted through. So a track of Cathy's lists
+ * alone, of an inactive playlist or category, or of no playlist at all does not exist here.
+ * The playlist lends its cover, one with a cover comes first.
+ */
+function sonos_track(int $id): ?array
+{
+    $t = track_find($id);
+    if ($t === null || !track_file_exists($t) || !track_sonos_ok($t)) {
+        return null;
+    }
+    $playlist = q("SELECT s.* FROM r1_playlist_tracks p JOIN r1_stations s ON s.id = p.playlist_id
+                   LEFT JOIN r1_stations c ON c.id = s.category_id
+                   WHERE p.track_id = ? AND s.kind = 'playlist' AND s.active = 1 AND s.show_olli = 1
+                     AND (s.category_id IS NULL OR c.active = 1)
+                   ORDER BY s.logo IS NULL, s.sort, s.id LIMIT 1", [$id])->fetch();
+    return $playlist ? [$t, $playlist] : null;
 }
 
 /** Replaces the tracks of a playlist (membership and order) with $trackIds. */

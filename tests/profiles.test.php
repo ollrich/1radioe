@@ -83,6 +83,40 @@ check('track address', str_starts_with($olliPl[0]['tracks'][0]['url'], 'https://
 check('empty album is null', $olliPl[0]['tracks'][0]['album'], null);
 check('playlist in a category', [$cathyPl[0]['category'], $cathyPl[0]['sort']], [$cat['smapi_id'], 2]);
 
+// Sonos asks by track number, anyone can count them through: only what a list there has
+$t4 = $track('In keiner Playlist', true);
+$t5 = $track('Nur Cathy', true);
+$t6 = $track('Inaktive Playlist', true);
+$t7 = $track('Inaktive Kategorie', true);
+$catOff = $save(['kind' => 'category', 'title' => 'Aus', 'active' => 0]);
+$plOff  = $save(['kind' => 'playlist', 'title' => 'Liste aus', 'active' => 0]);
+$plHid  = $save(['kind' => 'playlist', 'title' => 'In Aus', 'category_id' => (int) $catOff['id']]);
+q('UPDATE r1_stations SET active = 0 WHERE id IN (?, ?)', [(int) $catOff['id'], (int) $plOff['id']]);
+playlist_set_tracks((int) $plCat['id'], [$t1, $t5]);
+playlist_set_tracks((int) $plOff['id'], [$t6]);
+playlist_set_tracks((int) $plHid['id'], [$t7]);
+$got = static fn(int $id): ?array => ($hit = sonos_track($id)) === null ? null : [$hit[0]['title'], $hit[1]['title']];
+check('Sonos track: in both lists, never named after Cathy\'s', $got($t1), ['Eins', 'Liste für beide']);
+check('Sonos track: Olli\'s', $got($t3), ['Drei', 'Liste für beide']);
+check('Sonos track: without a file', $got($t2), null);
+check('Sonos track: in no playlist', $got($t4), null);
+check('Sonos track: only in Cathy\'s', $got($t5), null);
+check('Sonos track: inactive playlist', $got($t6), null);
+check('Sonos track: inactive category', $got($t7), null);
+check('Sonos track: unknown number', $got(999999), null);
+q('UPDATE r1_stations SET active = 1 WHERE id = ?', [(int) $catOff['id']]);
+check('Sonos track: category active again', $got($t7), ['Inaktive Kategorie', 'In Aus']);
+q('UPDATE r1_tracks SET sample_rate = 96000 WHERE id = ?', [$t3]);
+check('Sonos track: a format Sonos cannot play', $got($t3), null);
+q('UPDATE r1_tracks SET sample_rate = 0 WHERE id = ?', [$t3]);
+check('Sonos track list', array_column(sonos_tracks((int) $plBoth['id']), 'title'), ['Eins', 'Drei']);
+foreach ([$plOff, $plHid, $catOff] as $s) {
+    station_delete((int) $s['id']);
+}
+foreach ([$t4, $t5, $t6, $t7] as $t) {
+    track_delete($t);
+}
+
 // one counting: stations.json and /api/playlists number one list per profile
 $withLists = public_catalog(false, 'olli', true);
 $top = [];
